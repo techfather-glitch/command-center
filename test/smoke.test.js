@@ -97,6 +97,36 @@ test('SiteWatcher rejects missing, malformed and empty historical observations',
   assert.ok(partial.items.every(x => x.value === 'Unavailable'));
 });
 
+test('SiteWatcher requires explicit configuration and rejects unsafe URL components', async () => {
+  const d = INTEGRATIONS.sitewatcher;
+  assert.equal(d.defaultUrl, '');
+  assert.equal(d.postFetch, undefined);
+  assert.ok(cc.explicitProviderError(d, 'https://example.org/status', {}, false));
+  assert.ok(cc.explicitProviderError(d, '', { enabled: true }, false));
+  for (const url of ['file:///etc/passwd', 'https://user:pass@example.org', 'https://example.org/?x=1', 'https://example.org/#x']) {
+    assert.ok(cc.explicitProviderError(d, url, { enabled: true }, false));
+  }
+  assert.equal(cc.explicitProviderError(d, 'http://127.0.0.1:8080/status', { enabled: true }, false), '');
+  assert.equal(cc.explicitProviderError(d, 'https://example.org/status', {}, true), '');
+  assert.equal(cc.explicitProviderError(INTEGRATIONS.gatus, '', {}, false), '');
+  const blocked = await cc.runIntegration(d, 'http://169.254.169.254', {}, { enabled: true }, false);
+  assert.equal(blocked.ok, false);
+});
+
+test('SiteWatcher treats hostile response strings as bounded inert widget data', () => {
+  const d = INTEGRATIONS.sitewatcher;
+  const hostile = '<img src=x onerror=alert(1)>';
+  const out = d.normalize({ data: { totals: { sample_count: 1, success_percent: 100 },
+    domains: Array.from({ length: 20 }, () => ({ domain: hostile.repeat(20), current_state: hostile.repeat(20), url: 'http://169.254.169.254' })) } });
+  assert.equal(out.items.length, 6);
+  for (const item of out.items) {
+    assert.deepEqual(Object.keys(item).sort(), ['label', 'state', 'value']);
+    assert.equal(item.state, 'idle');
+    assert.ok(item.label.length <= 160);
+    assert.ok(item.value.length <= 80);
+  }
+});
+
 // ── 2. adapter normalize(): realistic responses produce the right shape ───
 const CASES = {
   ollama: {
