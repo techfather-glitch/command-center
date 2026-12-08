@@ -52,6 +52,81 @@ test('every adapter also survives a single-key partial response', () => {
   assert.deepEqual(offenders, [], 'adapters that throw on a null request:\n' + offenders.join('\n'));
 });
 
+test('SiteWatcher is a read-only public monitoring provider', () => {
+  const d = INTEGRATIONS.sitewatcher;
+  assert.equal(d.category, 'monitoring');
+  assert.equal(d.auth.type, 'none');
+  assert.equal(d.login, undefined);
+  assert.equal(d.allowInsecure, undefined);
+  assert.deepEqual(d.actions || [], []);
+  assert.deepEqual(d.requests, [{ id: 'data', path: '/data?days=1' }]);
+  assert.equal(d.testRequest, 'data');
+});
+
+test('SiteWatcher keeps historical availability separate from current state', () => {
+  const normalize = INTEGRATIONS.sitewatcher.normalize;
+  const out = normalize({ data: { totals: { sample_count: 100, success_percent: 100 },
+    domains: [{ domain: 'example.org', current_state: 'down' }] } });
+  assert.equal(out.ok, true);
+  assert.equal(fval(out, 'Availability'), '100%');
+  assert.equal(fval(out, 'Samples'), 100);
+  assert.equal(out.items[0].value, 'down');
+  assert.equal(field(out, 'Availability').state, 'idle');
+  assert.equal(fval(normalize({ data: { totals: { sample_count: 2, success_percent: 0 } } }), 'Availability'), '0%');
+});
+
+test('SiteWatcher rejects missing, malformed and empty historical observations', () => {
+  const normalize = INTEGRATIONS.sitewatcher.normalize;
+  for (const data of [undefined, null, '', '<html>', [], {}, { totals: {} },
+    { totals: { sample_count: 0, success_percent: 100 } },
+    { totals: { sample_count: 1, success_percent: null } },
+    { totals: { sample_count: '1', success_percent: 100 } },
+    { totals: { sample_count: -1, success_percent: 100 } },
+    { totals: { sample_count: 1, success_percent: '100' } },
+    { totals: { sample_count: 1, success_percent: 101 } },
+    { totals: { sample_count: 1, success_percent: NaN } }]) {
+    const out = normalize({ data });
+    assert.equal(out.ok, false);
+    assert.equal(fval(out, 'Availability'), 'Unavailable');
+  }
+  const empty = normalize({ data: { totals: { sample_count: 0, success_percent: 0 }, domains: [] } });
+  assert.equal(fval(empty, 'Samples'), 0);
+  assert.deepEqual(empty.items, []);
+  const partial = normalize({ data: { totals: { sample_count: 1, success_percent: 50 }, domains: [null, {}, { current_state: {} }] } });
+  assert.equal(partial.ok, true);
+  assert.ok(partial.items.every(x => x.value === 'Unavailable'));
+});
+
+test('SiteWatcher requires explicit configuration and rejects unsafe URL components', async () => {
+  const d = INTEGRATIONS.sitewatcher;
+  assert.equal(d.defaultUrl, '');
+  assert.equal(d.postFetch, undefined);
+  assert.ok(cc.explicitProviderError(d, 'https://example.org/status', {}, false));
+  assert.ok(cc.explicitProviderError(d, '', { enabled: true }, false));
+  for (const url of ['file:///etc/passwd', 'https://user:pass@example.org', 'https://example.org/?x=1', 'https://example.org/#x']) {
+    assert.ok(cc.explicitProviderError(d, url, { enabled: true }, false));
+  }
+  assert.equal(cc.explicitProviderError(d, 'http://127.0.0.1:8080/status', { enabled: true }, false), '');
+  assert.equal(cc.explicitProviderError(d, 'https://example.org/status', {}, true), '');
+  assert.equal(cc.explicitProviderError(INTEGRATIONS.gatus, '', {}, false), '');
+  const blocked = await cc.runIntegration(d, 'http://169.254.169.254', {}, { enabled: true }, false);
+  assert.equal(blocked.ok, false);
+});
+
+test('SiteWatcher treats hostile response strings as bounded inert widget data', () => {
+  const d = INTEGRATIONS.sitewatcher;
+  const hostile = '<img src=x onerror=alert(1)>';
+  const out = d.normalize({ data: { totals: { sample_count: 1, success_percent: 100 },
+    domains: Array.from({ length: 20 }, () => ({ domain: hostile.repeat(20), current_state: hostile.repeat(20), url: 'http://169.254.169.254' })) } });
+  assert.equal(out.items.length, 6);
+  for (const item of out.items) {
+    assert.deepEqual(Object.keys(item).sort(), ['label', 'state', 'value']);
+    assert.equal(item.state, 'idle');
+    assert.ok(item.label.length <= 160);
+    assert.ok(item.value.length <= 80);
+  }
+});
+
 // ── 2. adapter normalize(): realistic responses produce the right shape ───
 const CASES = {
   ollama: {
