@@ -2018,6 +2018,29 @@ function arrExtras(r) {
 // Each entry: pure data. Adding one here makes the integration appear in the
 // catalog, get vaulting/redaction free, be fetched generically, and render.
 const INTEGRATIONS = {
+    sitewatcher: {
+        id: 'sitewatcher', title: 'SiteWatcher', category: 'monitoring', icon: 'gatus',
+        defaultUrl: 'https://monitoring.kurkov.dev/demo', auth: { type: 'none' },
+        poll: 60, testRequest: 'data', requests: [{ id: 'data', path: '/data?days=1' }],
+        normalize: (r) => {
+            const d = r && r.data;
+            const t = d && d.totals;
+            const count = t && t.sample_count;
+            const percent = t && t.success_percent;
+            const validCount = Number.isSafeInteger(count) && count >= 0;
+            const available = validCount && count > 0 && Number.isFinite(percent) && percent >= 0 && percent <= 100;
+            const fields = [
+                { label: 'Availability (1 day)', value: available ? percent + '%' : 'Unavailable', kind: 'text', state: 'idle' },
+                { label: 'Samples (1 day)', value: validCount ? count : 'Unavailable', kind: validCount ? 'stat' : 'text' }
+            ];
+            const items = (Array.isArray(d && d.domains) ? d.domains : []).slice(0, 6).map(x => {
+                const label = x && typeof x.domain === 'string' ? x.domain : 'Site';
+                const current = x && typeof x.current_state === 'string' ? x.current_state.trim() : '';
+                return { label: label.slice(0, 160), value: current ? current.slice(0, 80) : 'Unavailable', state: 'idle' };
+            });
+            return { ok: available, fields, items, ...(available ? {} : { error: 'SiteWatcher historical availability unavailable' }) };
+        }
+    },
     adguard: { id: 'adguard', title: 'AdGuard Home', category: 'network', icon: 'adguard-home', defaultUrl: 'http://192.168.1.1:3000', auth: { type: 'basic', userField: 'username', passField: 'password' }, poll: 30, testRequest: 'stats', requests: [{ id: 'stats', path: '/control/stats' }, { id: 'status', path: '/control/status', optional: true }, { id: 'filtering', path: '/control/filtering/status', optional: true }, { id: 'dnsinfo', path: '/control/dns_info', optional: true }, { id: 'sb', path: '/control/safebrowsing/status', optional: true }, { id: 'parental', path: '/control/parental/status', optional: true }], normalize: (r) => { const s = r.stats || {}; const total = s.num_dns_queries || 0, blocked = s.num_blocked_filtering || 0; const f = r.filtering || {}; const lists = Array.isArray(f.filters) ? f.filters.filter(x => x.enabled).length : null; const rules = Array.isArray(f.filters) ? f.filters.reduce((a, x) => a + (x.rules_count || 0), 0) : 0; const di = r.dnsinfo || {}; const fields = [{ label: 'Queries', value: total, kind: 'stat' }, { label: 'Blocked', value: blocked, kind: 'stat', state: 'warn' }, { label: 'Protection', value: (r.status && r.status.protection_enabled) ? 'On' : 'Off', kind: 'text', state: (r.status && r.status.protection_enabled) ? 'good' : 'bad' }, { label: 'Avg latency', value: s.avg_processing_time != null ? Math.round(s.avg_processing_time * 1000) + ' ms' : '—', kind: 'text' }]; if (lists != null) fields.push({ label: 'Blocklists', value: rules ? (lists + ' · ' + rules.toLocaleString() + ' rules') : String(lists), kind: 'text' }); if (r.sb) fields.push({ label: 'Safe Browsing', value: r.sb.enabled ? 'On' : 'Off', kind: 'text', state: r.sb.enabled ? 'good' : 'idle' }); if (r.parental) fields.push({ label: 'Parental', value: r.parental.enabled ? 'On' : 'Off', kind: 'text', state: r.parental.enabled ? 'good' : 'idle' }); if (di.dnssec_enabled != null) fields.push({ label: 'DNSSEC', value: di.dnssec_enabled ? 'On' : 'Off', kind: 'text', state: di.dnssec_enabled ? 'good' : 'idle' }); return { gauge: { label: 'Blocked', value: total ? Math.round(blocked / total * 100) : 0, max: 100, unit: '%', state: 'good' }, fields }; } },
     // Two entries on purpose: v6 replaced the whole API surface, so one adapter cannot serve
     // both. Existing v5 installs keep working untouched; v6 users pick the v6 tile.
