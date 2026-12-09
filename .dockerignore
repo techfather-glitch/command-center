@@ -14,3 +14,7 @@ dashboard-secrets.json
 dashboard-secret.key
 dashboard-audit.log
 services.json
+node_modules
+work
+outputs
+*.log

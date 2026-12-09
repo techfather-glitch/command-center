@@ -38,7 +38,7 @@ Out of scope:
   upstream).
 - Issues that require an already-compromised host or a malicious LAN operator.
 - Outbound TLS verification is **on by default**. Skipping it for self-signed
-  homelab upstreams is strictly opt-in (`ALLOW_INSECURE_TLS=1`, or supply a CA
+  homelab upstreams is strictly opt-in (a LAN-name or global exemption, or supply a CA
   bundle via `NODE_EXTRA_CA_CERTS`) — not a default trade-off.
 
 ## Hardening checklist for operators

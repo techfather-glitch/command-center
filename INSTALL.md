@@ -33,71 +33,35 @@ runs on x86 servers and ARM boards (Raspberry Pi 4/5, etc.) with no extra flags.
 
 ## Docker Compose
 
-```yaml
-# docker-compose.yml
-services:
-  command-center:
-    image: ghcr.io/techfather-glitch/command-center:latest
-    container_name: command-center
-    ports:
-      - "8888:8888"
-    volumes:
-      - ./data:/app/data
-    environment:
-      - TZ=America/New_York
-      # - DASHBOARD_PASSWORD=change-me       # require sign-in
-      # - PUBLIC_URL=https://cc.example.com   # behind a reverse proxy
-    restart: unless-stopped
-```
+Use the root `docker-compose.yml`. It binds the published port to loopback unless
+you set `CC_BIND_ADDRESS` explicitly, runs as UID/GID 1000 by default, drops
+Linux capabilities, and keeps the root filesystem read-only. Only `./data` is
+writable. Set `CC_IMAGE` to a version or digest for repeatable upgrades. The
+implicit `latest` points to the existing published image, not this checkout.
 
-```bash
-docker compose up -d
-```
-
-A ready-to-edit copy lives in the repo root, and an `.env.example` documents
-every variable.
+On Linux, pre-create `./data` so the Docker daemon does not create a root-owned
+directory. If upgrading from the old root container, grant the chosen
+`CC_UID`/`CC_GID` ownership of the existing state directory and its files before
+starting the new image. Preserve the original vault and key together. Do not
+replace a missing or unreadable vault key to make startup succeed.
 
 ### Automatic updates (Watchtower)
 
-The `docker-compose.yml` in the repo root also ships a
-[Watchtower](https://containrrr.dev/watchtower/) service that pulls new releases
-and restarts Command Center for you:
-
-```yaml
-  command-center:
-    labels:
-      - "com.centurylinklabs.watchtower.enable=true"
-
-  watchtower:
-    image: containrrr/watchtower:latest
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    environment:
-      - WATCHTOWER_LABEL_ENABLE=true    # only containers carrying the label above
-      - WATCHTOWER_CLEANUP=true         # remove the superseded image
-      - WATCHTOWER_POLL_INTERVAL=86400  # check daily
-    restart: unless-stopped
-```
-
-`WATCHTOWER_LABEL_ENABLE` is the important part: Watchtower only updates
-containers that carry the opt-in label, so adding it here will **not** start
-auto-updating the rest of your stack. Two things to weigh before enabling it —
-it mounts the Docker socket (root-equivalent control of the host), and updates
-land unattended. If you would rather approve each upgrade, pin `image:` to a
-version tag and update by hand:
-
-```bash
-docker compose pull && docker compose up -d
-```
+Watchtower is disabled unless you explicitly enable the `auto-update` Compose
+profile. Even with a label filter, its Docker socket is host-administrator
+access. Prefer reviewed, pinned image updates if that trust is inappropriate.
+If Watchtower was running under the old Compose file, stop that existing
+service separately when opting out. Merely hiding a service behind a profile
+does not terminate its previously created container.
 
 ## Bare Node.js
 
-Requires **Node.js 20+** (uses the built-in global `WebSocket` and `fetch`).
+Use a supported Node.js release. This branch tests **Node.js 22 and 24** and uses Node 24 in Docker.
 
 ```bash
 git clone https://github.com/techfather-glitch/command-center.git
 cd command-center
-node server.js         # listens on :8888
+BIND_HOST=127.0.0.1 node server.js
 # or: DEMO=1 node server.js   for the synthetic demo
 ```
 
@@ -115,13 +79,25 @@ All configuration is via environment variables. None are required.
 | `DASHBOARD_PASSWORD` | off | Require a sign-in session on every API call. |
 | `DASHBOARD_PASSWORD_FILE` | off | Read the password from a file (Docker secrets). |
 | `PUBLIC_URL` | — | Canonical external origin when behind a proxy, e.g. `https://cc.example.com`. |
-| `TRUST_PROXY` | `1` | Honor `X-Forwarded-*` headers. Set `0` for a direct, untrusted bind. |
-| `ALLOW_INSECURE_TLS` | off | `1` skips outbound TLS verification for self-signed upstreams (UniFi/TrueNAS/Proxmox). Prefer `NODE_EXTRA_CA_CERTS` with a CA bundle. |
+| `TRUST_PROXY` | `0` | Enable only behind a proxy that overwrites forwarding headers and prevents direct origin access. Set `PUBLIC_URL` to the browser origin. |
+| `BIND_HOST` | `0.0.0.0` | Bare Node listener address. Use `127.0.0.1` when serving through a host-local proxy. |
+| `CC_BIND_ADDRESS` | `127.0.0.1` | Compose host publish address. |
+| `FETCH_MISSING_ICONS` | off | Opt in to fetching missing icons from jsDelivr. Bundled icons and local fallbacks work without it. |
+| `ALLOW_INSECURE_LAN_TLS` | off | Compatibility mode for private literals and LAN-like names. It does not authenticate those peers. |
+| `ALLOW_INSECURE_TLS` | off | Global certificate bypass, including public peers. Prefer `NODE_EXTRA_CA_CERTS` with a trusted CA bundle. |
 | `DASHBOARD_SECRET_KEY` / `_FILE` | auto | 32-byte key for the secret vault. Auto-generated and persisted if unset. |
 
 Persisted state (settings, the encrypted vault, the audit log, the icon cache)
 lives next to `server.js` — mount `/app/data` (or the app directory) to keep it
 across restarts.
+
+With built-in sign-in enabled, upgrading invalidates older sessions once. Enable
+built-in sign-in before using the plaintext **Full backup** export. Redacted
+config export is unchanged. Protected HTML/settings are not available offline.
+Malformed or mismatched vault keys stop startup instead of converting protected
+service to an open dashboard. If your old install used the deterministic
+fallback, recover and migrate it offline using the old environment before
+starting this build. Do not reset credentials as a recovery shortcut.
 
 ## Reverse proxy & HTTPS
 

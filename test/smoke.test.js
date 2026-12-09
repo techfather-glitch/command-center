@@ -11,12 +11,15 @@
 
 const os = require('node:os');
 const path = require('node:path');
+const fs = require('node:fs');
 const crypto = require('node:crypto');
 // Point the server at a throwaway data dir so requiring it can never write a
 // vault key into the repo. The require.main guard means nothing binds a port.
-process.env.DATA_DIR = path.join(os.tmpdir(), 'cc-smoke-' + process.pid);
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-smoke-'));
+for (const key of ['TRUST_PROXY','PUBLIC_URL','COOKIE_SECURE','DASHBOARD_PASSWORD','DASHBOARD_PASSWORD_FILE','DASHBOARD_SECRET_KEY','DASHBOARD_SECRET_KEY_FILE','ALLOW_INSECURE_TLS','ALLOW_INSECURE_LAN_TLS']) delete process.env[key];
 
-const { test } = require('node:test');
+const { test, after } = require('node:test');
+after(() => fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true }));
 const assert = require('node:assert/strict');
 const cc = require('../server.js');
 
@@ -279,10 +282,11 @@ test('securityHeaders always sets CSP + hardening headers', () => {
   assert.equal(h['Referrer-Policy'], 'same-origin');
 });
 
-test('HSTS is present only behind TLS, absent on plain HTTP', () => {
+test('HSTS follows TLS and ignores unsolicited proxy headers', () => {
   const plain = securityHeaders({ headers: {}, socket: {} });
   assert.equal(plain['Strict-Transport-Security'], undefined);
-  const tls = securityHeaders({ headers: { 'x-forwarded-proto': 'https' }, socket: {} });
+  assert.equal(securityHeaders({ headers: { 'x-forwarded-proto': 'https' }, socket: {} })['Strict-Transport-Security'], undefined);
+  const tls = securityHeaders({ headers: {}, socket: { encrypted: true } });
   assert.match(tls['Strict-Transport-Security'], /max-age=/);
 });
 
@@ -353,13 +357,13 @@ test('no private-data markers in tracked source (js/html/md/yml)', () => {
 });
 
 // ── 5c. outbound TLS policy: self-signed tolerated ONLY for private addresses ──
-test('TLS policy: private LAN hosts relaxed, public hostnames verified', () => {
+test('TLS policy: private hostname detection does not disable verification by default', () => {
   // private → relaxed (self-signed UniFi/TrueNAS/Proxmox just work)
   assert.equal(isPrivateHostname('192.168.1.1'), true);
   assert.equal(isPrivateHostname('10.1.2.3'), true);
   assert.equal(isPrivateHostname('nas.local'), true);
   assert.equal(isPrivateHostname('truenas'), true, 'single-label LAN name');
-  assert.equal(tlsRelaxedFor('https://192.168.1.20'), true);
+  assert.equal(tlsRelaxedFor('https://192.168.1.20'), false);
   // public → verified (api.tailscale.com etc. must NOT accept self-signed)
   assert.equal(isPrivateHostname('api.tailscale.com'), false);
   assert.equal(isPrivateHostname('8.8.8.8'), false);
@@ -383,9 +387,10 @@ test('signed session token validates, and forged/expired ones are rejected', () 
   const good = signSession(Date.now() + 3600e3);
   assert.equal(hasSession(req('cc_session=' + good)), true, 'a freshly signed token is accepted');
   assert.equal(hasSession(req('cc_session=' + good)), true, 're-validation (a "restart") still accepts it — no in-memory store');
-  const [exp, sig] = good.split('.');
-  assert.equal(hasSession(req('cc_session=' + exp + '.' + 'x'.repeat(sig.length))), false, 'a forged signature is rejected');
-  assert.equal(hasSession(req('cc_session=' + (Date.now() - 1000) + '.' + sig)), false, 'an expired token is rejected');
+  const [version, exp, nonce, sig] = good.split('.');
+  const invalid = sig[0] === 'a' ? 'b' : 'a';
+  assert.equal(hasSession(req('cc_session=' + [version,exp,nonce,invalid + sig.slice(1)].join('.'))), false, 'changed signature');
+  assert.equal(hasSession(req('cc_session=' + signSession(Date.now() - 1000))), false, 'expired');
   assert.equal(hasSession(req('cc_session=garbage')), false, 'a malformed token is rejected');
   assert.equal(hasSession(req('')), false, 'no cookie -> no session');
 });
@@ -395,7 +400,7 @@ test('signed session token validates, and forged/expired ones are rejected', () 
 // http://LAN-IP request must still get a NON-Secure cookie, or the browser drops
 // it and every sign-in bounces back to the lock screen. Secure follows the
 // actual transport (real TLS socket or a trusted proxy's forwarded-proto).
-test('sessionCookie is HttpOnly + SameSite=Strict, and Secure only over TLS', () => {
+test('sessionCookie is HttpOnly + SameSite=Lax, and Secure only over TLS', () => {
   const http = sessionCookie({ headers: {}, socket: {} }, 'cc_session', 'tok', 3600);
   assert.match(http, /cc_session=tok/);
   assert.match(http, /HttpOnly/);
@@ -403,7 +408,7 @@ test('sessionCookie is HttpOnly + SameSite=Strict, and Secure only over TLS', ()
   assert.doesNotMatch(http, /Secure/, 'a cookie returned over http:// must NOT be Secure (else it is dropped)');
 
   const viaProxy = sessionCookie({ headers: { 'x-forwarded-proto': 'https' }, socket: {} }, 'cc_session', 'tok', 3600);
-  assert.match(viaProxy, /; Secure/, 'https behind a trusted proxy -> Secure');
+  assert.doesNotMatch(viaProxy, /; Secure/, 'forwarded headers require explicit trust');
   const tlsSock = sessionCookie({ headers: {}, socket: { encrypted: true } }, 'cc_session', 'tok', 3600);
   assert.match(tlsSock, /; Secure/, 'a direct TLS socket -> Secure');
 });

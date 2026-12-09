@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const net = require('net');
 const crypto = require('crypto');
-const os = require('os');
+const scryptAsync = require('node:util').promisify(crypto.scrypt);
 const dns = require('dns').promises;
 const tls = require('tls');
 const https = require('https');
@@ -22,6 +22,7 @@ const DATA_DIR = process.env.DATA_DIR || __dirname;
 try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) {}
 const DASHBOARD_PATH = path.join(__dirname, 'app.html');
 const ICON_DIR = path.join(__dirname, 'assets', 'icons');
+const ICON_CACHE_DIR = path.join(DATA_DIR, 'icon-cache');
 const FONT_DIR = path.join(__dirname, 'assets', 'fonts');
 const SETTINGS_PATH = path.join(DATA_DIR, 'dashboard-settings.json');
 
@@ -68,61 +69,88 @@ function atomicWriteJson(filePath, value, mode) {
         try { fs.chmodSync(filePath, mode); } catch (_) {}
     }
 }
+const VAULT_V1 = Object.freeze({ version: 1, algorithm: 'aes-256-gcm', nonceBytes: 12, tagBytes: 16 });
+let vaultKey;
 function dashboardSecretKey() {
+    if (vaultKey) return vaultKey;
     const fileRef = process.env.DASHBOARD_SECRET_KEY_FILE;
     let raw = process.env.DASHBOARD_SECRET_KEY || '';
     if (!raw && fileRef) {
-        try { raw = fs.readFileSync(fileRef, 'utf8').trim(); } catch (err) { console.warn('Failed to read DASHBOARD_SECRET_KEY_FILE:', err.message); }
+        try { raw = fs.readFileSync(fileRef, 'utf8').trim(); }
+        catch { throw new Error('Configured vault key file is unreadable'); }
+        if (!raw) throw new Error('Configured vault key file is empty');
     }
     if (raw) {
-        const trimmed = raw.trim();
-        if (/^[a-f0-9]{64}$/i.test(trimmed)) return Buffer.from(trimmed, 'hex');
-        try {
-            const b = Buffer.from(trimmed, 'base64');
-            if (b.length === 32) return b;
-        } catch (_) {}
-        return crypto.createHash('sha256').update(trimmed).digest();
+        const value = raw.trim();
+        if (!value) throw new Error('Configured vault key is empty');
+        if (/^[a-f0-9]{64}$/i.test(value)) return (vaultKey = Buffer.from(value, 'hex'));
+        const decoded = Buffer.from(value, 'base64');
+        // Preserve legacy configured passphrases. New installs should use 32 random bytes.
+        return (vaultKey = decoded.length === 32 ? decoded : crypto.createHash('sha256').update(value).digest());
     }
-    try {
-        if (fs.existsSync(SECRET_KEY_PATH)) {
-            const stored = fs.readFileSync(SECRET_KEY_PATH, 'utf8').trim();
-            return Buffer.from(stored, 'base64');
-        }
-        const generated = crypto.randomBytes(32);
-        fs.writeFileSync(SECRET_KEY_PATH, generated.toString('base64') + '\n', { mode: 0o600 });
-        try { fs.chmodSync(SECRET_KEY_PATH, 0o600); } catch (_) {}
-        return generated;
-    } catch (err) {
-        console.warn('Secret key file unavailable; using process-local fallback:', err.message);
-        return crypto.createHash('sha256').update(`${__dirname}:${os.userInfo?.().username || 'dashboard'}`).digest();
+    const loadKey = () => {
+        const data = fs.readFileSync(SECRET_KEY_PATH, 'utf8').trim();
+        const decoded = Buffer.from(data, 'base64');
+        if (decoded.length !== 32 || decoded.toString('base64') !== data) throw new Error('Invalid local vault key');
+        return decoded;
+    };
+    try { return (vaultKey = loadKey()); }
+    catch (err) { if (err.code !== 'ENOENT') throw err; }
+    if (fs.existsSync(SECRETS_PATH)) {
+        let old;
+        try { old = JSON.parse(fs.readFileSync(SECRETS_PATH, 'utf8')); } catch {}
+        if (!isLegacyVault(old)) throw new Error('Existing vault has no local key; restore the configured key before starting');
     }
+    const generated = crypto.randomBytes(32);
+    try { fs.writeFileSync(SECRET_KEY_PATH, generated.toString('base64') + '\n', { mode: 0o600, flag: 'wx' }); }
+    catch (err) { if (err.code === 'EEXIST') return (vaultKey = loadKey()); throw err; }
+    return (vaultKey = generated);
+}
+function isLegacyVault(payload) {
+    return !!payload && typeof payload === 'object' && !Array.isArray(payload) &&
+        !['v', 'alg', 'iv', 'tag', 'data'].some(k => Object.hasOwn(payload, k));
 }
 function encryptJson(value) {
-    const iv = crypto.randomBytes(12);
-    const cipher = crypto.createCipheriv('aes-256-gcm', dashboardSecretKey(), iv);
+    const { version, algorithm, nonceBytes, tagBytes } = VAULT_V1;
+    const iv = crypto.randomBytes(nonceBytes);
+    const cipher = crypto.createCipheriv(algorithm, dashboardSecretKey(), iv, { authTagLength: tagBytes });
     const ciphertext = Buffer.concat([cipher.update(JSON.stringify(value || {}), 'utf8'), cipher.final()]);
-    return { v: 1, alg: 'aes-256-gcm', iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: ciphertext.toString('base64') };
+    return { v: version, alg: algorithm, iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: ciphertext.toString('base64') };
 }
 function decryptJson(payload) {
-    if (!payload || typeof payload !== 'object') return {};
-    if (!payload.iv || !payload.tag || !payload.data) return payload; // tolerate old plaintext vault during migration
-    const decipher = crypto.createDecipheriv('aes-256-gcm', dashboardSecretKey(), Buffer.from(payload.iv, 'base64'));
-    decipher.setAuthTag(Buffer.from(payload.tag, 'base64'));
+    if (isLegacyVault(payload)) return payload;
+    const { version, algorithm, nonceBytes, tagBytes } = VAULT_V1;
+    if (!payload || payload.v !== version || payload.alg !== algorithm ||
+        !['iv', 'tag', 'data'].every(k => typeof payload[k] === 'string')) throw new Error('Unsupported vault envelope');
+    const iv = Buffer.from(payload.iv, 'base64'), tag = Buffer.from(payload.tag, 'base64');
+    if (iv.length !== nonceBytes || tag.length !== tagBytes) throw new Error('Invalid vault envelope');
+    const decipher = crypto.createDecipheriv(algorithm, dashboardSecretKey(), iv, { authTagLength: tagBytes });
+    decipher.setAuthTag(tag);
     const plain = Buffer.concat([decipher.update(Buffer.from(payload.data, 'base64')), decipher.final()]).toString('utf8');
-    const parsed = JSON.parse(plain || '{}');
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    const parsed = JSON.parse(plain);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid vault contents');
+    return parsed;
 }
+let vaultCache;
 function readSecretVault() {
-    try {
-        if (!fs.existsSync(SECRETS_PATH)) return {};
-        return decryptJson(JSON.parse(fs.readFileSync(SECRETS_PATH, 'utf8')));
-    } catch (err) {
-        console.warn('Failed to read dashboard secrets vault:', err.message);
-        return {};
+    let data;
+    try { data = fs.readFileSync(SECRETS_PATH, 'utf8'); }
+    catch (err) {
+        if (err.code === 'ENOENT' && !vaultCache) return {};
+        throw new Error('Dashboard vault is unavailable');
     }
+    if (vaultCache && vaultCache.data === data) return cloneJson(vaultCache.vault);
+    try {
+        const payload = JSON.parse(data), vault = decryptJson(payload);
+        if (isLegacyVault(payload)) writeSecretVault(vault);
+        vaultCache = { data, vault };
+        return cloneJson(vault);
+    } catch { throw new Error('Dashboard vault could not be authenticated; check the key and vault file'); }
 }
 function writeSecretVault(vault) {
-    atomicWriteJson(SECRETS_PATH, encryptJson(vault || {}), 0o600);
+    const envelope = encryptJson(vault || {});
+    atomicWriteJson(SECRETS_PATH, envelope, 0o600);
+    vaultCache = { data: JSON.stringify(envelope, null, 2), vault: cloneJson(vault) };
 }
 function putSecret(vault, scope, key, value) {
     if (!isRealSecret(value)) return;
@@ -263,6 +291,7 @@ function isPrivateHostname(hostname) {
 }
 function tlsRelaxedFor(urlOrHost) {
     if (ALLOW_INSECURE_TLS) return true;
+    if (!ALLOW_INSECURE_LAN_TLS) return false;
     try { return isPrivateHostname(new URL(String(urlOrHost)).hostname); }
     catch (e) { return isPrivateHostname(urlOrHost); }
 }
@@ -293,8 +322,8 @@ function migrateSettingsSecretsToVault() {
     const current = readDashboardSettings();
     const vault = readSecretVault();
     const { clean, vault: nextVault } = pullSecretsIntoVault(current, vault);
-    if (JSON.stringify(clean) !== JSON.stringify(current)) writeDashboardSettings(clean);
     if (JSON.stringify(nextVault) !== JSON.stringify(vault)) writeSecretVault(nextVault);
+    if (JSON.stringify(clean) !== JSON.stringify(current)) writeDashboardSettings(clean);
 }
 
 // Escape a JSON payload for safe embedding inside an inline <script>. JSON.stringify
@@ -307,8 +336,8 @@ function escapeJsonForScript(s) {
     const re = new RegExp('[<>&' + String.fromCharCode(0x2028) + String.fromCharCode(0x2029) + ']', 'g');
     return String(s).replace(re, c => BS + 'u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4));
 }
-function injectDashboardSettings(html) {
-    const safeJson = escapeJsonForScript(JSON.stringify(redactDashboardSettings(readDashboardSettings())));
+function injectDashboardSettings(html, req) {
+    const safeJson = escapeJsonForScript(JSON.stringify(authEnabled() && !hasSession(req) ? {} : redactDashboardSettings(readDashboardSettings())));
     // In demo mode, tell the client so it can pre-seed history rings — otherwise
     // hero trend charts are empty on first paint (they normally fill over minutes).
     const demoFlag = DEMO ? 'window.__CC_DEMO__=1;' : '';
@@ -334,18 +363,9 @@ function unifiRequest(baseUrl, requestPath, { method = 'GET', body = null, cooki
         if (csrf) headers['X-CSRF-Token'] = csrf;   // UniFi OS requires this on write (POST/PUT) calls
         if (apiKey) headers['X-API-KEY'] = apiKey;   // official Integration API auth
         if (payload) headers['Content-Length'] = Buffer.byteLength(payload);
-        // UniFi controllers ship with a self-signed certificate, so strict TLS
-        // verification would break virtually every real controller out of the
-        // box (and no env knob should be required for the flagship integration).
-        // Self-signed is accepted by DEFAULT here; set `unifi.strictTls: true`
-        // in settings to enforce verification (e.g. a controller with a real cert).
-        const strict = (() => { try { return readDashboardSettings().unifi && readDashboardSettings().unifi.strictTls === true; } catch (e) { return false; } })();
-        const options = {
-            method,
-            headers,
-            timeout: 6000,   // a reachable controller answers fast; don't sit on a dead one
-            ...(target.protocol === 'https:' ? { agent: new (require('https').Agent)({ rejectUnauthorized: strict && !ALLOW_INSECURE_TLS }) } : {})
-        };
+        const flags = readDashboardSettings().unifi || {};
+        const options = { ...outboundOptions(target, {}, flags.allowInsecure === true), method, headers, timeout: 6000 };
+        if (flags.strictTls === true && target.protocol === 'https:') options.rejectUnauthorized = true;
         const req = lib.request(target, options, (r) => {
             let data = '';
             r.on('data', chunk => data += chunk);
@@ -966,7 +986,7 @@ function liveFetch({ baseUrl, path, key, probe }) {
         else if (key && probe.authHeader && probe.authHeader !== 'apikey' && probe.authHeader !== 'Cookie') {
             headers[probe.authHeader] = key;
         }
-        const req = lib.get(url, { headers, timeout: 5000 }, (r) => {   // LAN services answer fast; don't let one unreachable probe stall the poll batch
+        const req = lib.get(url, { ...outboundOptions(url), headers, timeout: 5000 }, (r) => {   // LAN services answer fast; don't let one unreachable probe stall the poll batch
             let data = '';
             r.on('data', c => { data += c; if (data.length > 8e6) req.destroy(new Error('response too large')); });   // bound a misbehaving upstream
             r.on('end', () => {
@@ -995,9 +1015,9 @@ function qbtRequest({ baseUrl, path, method = 'GET', body = '', cookie = '' }) {
             headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
             headers['Content-Length'] = Buffer.byteLength(body);
         }
-        const req = lib.request(url, { method, headers, timeout: 8000 }, (r) => {
+        const req = lib.request(url, { ...outboundOptions(url), method, headers, timeout: 8000 }, (r) => {
             let data = '';
-            r.on('data', c => data += c);
+            r.on('data', c => { data += c; if (data.length > 8e6) req.destroy(new Error('response too large')); });
             r.on('end', () => {
                 let parsed = {};
                 try { parsed = data ? JSON.parse(data) : {}; } catch (_) { parsed = { raw: data }; }
@@ -1120,7 +1140,7 @@ const _ctrCpuPrev = Object.create(null);   // name → { c: cpu counter (s), t: 
 function fetchTextUrl(url, timeoutMs = 10000) {
     return new Promise((resolve, reject) => {
         const lib = url.startsWith('https://') ? require('https') : require('http');
-        const req = lib.get(url, { headers: { 'User-Agent': 'dashboard-server/1.0' }, timeout: timeoutMs }, (r) => {
+        const req = lib.get(url, { ...outboundOptions(url, { allowLoopback: false, allowPrivate: false }), headers: { 'User-Agent': 'dashboard-server/1.0' }, timeout: timeoutMs }, (r) => {
             if (r.statusCode < 200 || r.statusCode >= 300) { r.resume(); reject(new Error(`HTTP ${r.statusCode}`)); return; }
             let data = '';
             r.on('data', c => { data += c; if (data.length > 8e6) req.destroy(new Error('response too large')); });   // bound a misbehaving upstream
@@ -1194,13 +1214,13 @@ async function queryContainerSummary() {
    reassembled; pings are answered. Sufficient for small JSON-RPC exchanges. */
 function wsOpen(rpcUrl, handlers) {
     const u = new URL(rpcUrl);
+    if (!['ws:', 'wss:'].includes(u.protocol)) throw new Error('WebSocket URL must use ws or wss');
     const secure = u.protocol === 'wss:';
     const lib = secure ? require('https') : require('http');
     const key = crypto.randomBytes(16).toString('base64');
     const req = lib.request({
-        host: u.hostname, port: u.port || (secure ? 443 : 80), path: u.pathname + u.search,
+        ...outboundOptions(u), host: u.hostname.replace(/^\[|\]$/g, ''), port: u.port || (secure ? 443 : 80), path: u.pathname + u.search,
         headers: { 'Connection': 'Upgrade', 'Upgrade': 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': key },
-        ...(secure ? { rejectUnauthorized: !tlsRelaxedFor(rpcUrl) } : {}),
         timeout: 10000
     });
     const api = { send: () => {}, close: () => { try { req.destroy(); } catch (e) {} } };
@@ -1215,12 +1235,21 @@ function wsOpen(rpcUrl, handlers) {
         head[0] = 0x80 | opcode;   // FIN
         return Buffer.concat([head, mask, data]);
     };
-    req.on('upgrade', (res, socket) => {
-        let buf = Buffer.alloc(0);
+    req.on('upgrade', (res, socket, head) => {
+        const expected = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+        if (res.headers['sec-websocket-accept'] !== expected || String(res.headers.upgrade || '').toLowerCase() !== 'websocket') {
+            socket.destroy();
+            handlers.onError?.(new Error('Invalid WebSocket upgrade response'));
+            return;
+        }
+        const maxMessage = 8 * 1024 * 1024;
+        let buf = Buffer.alloc(0), fragmentedBytes = 0;
         let msgParts = [];
         api.send = (text) => { try { socket.write(frame(0x1, text)); } catch (e) {} };
         api.close = () => { try { socket.write(frame(0x8, '')); } catch (e) {} try { socket.destroy(); } catch (e) {} };
-        socket.on('data', (chunk) => {
+        const consume = chunk => {
+            const fail = () => { socket.destroy(); handlers.onError?.(new Error('Invalid or oversized WebSocket message')); };
+            if (chunk.length + buf.length > maxMessage + 14) return fail();
             buf = Buffer.concat([buf, chunk]);
             while (buf.length >= 2) {
                 const fin = (buf[0] & 0x80) !== 0, opcode = buf[0] & 0x0f;
@@ -1228,24 +1257,31 @@ function wsOpen(rpcUrl, handlers) {
                 let len = buf[1] & 0x7f, off = 2;
                 if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); off = 4; }
                 else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); off = 10; }
-                const maskKey = masked ? buf.slice(off, off + 4) : null;
-                if (masked) off += 4;
+                if (masked || len > maxMessage || (buf[0] & 0x70) || (opcode >= 8 && (!fin || len > 125))) return fail();
                 if (buf.length < off + len) return;   // wait for the rest
-                let payload = buf.slice(off, off + len);
-                if (maskKey) { payload = Buffer.from(payload); for (let i = 0; i < payload.length; i++) payload[i] ^= maskKey[i & 3]; }
+                const payload = buf.subarray(off, off + len);
                 buf = buf.slice(off + len);
                 if (opcode === 0x9) { try { socket.write(frame(0xA, payload)); } catch (e) {} continue; }   // ping → pong
                 if (opcode === 0x8) { api.close(); handlers.onClose && handlers.onClose(); return; }
                 if (opcode === 0x1 || opcode === 0x0) {
+                    if ((opcode === 0) !== (msgParts.length > 0)) return fail();
+                    fragmentedBytes += payload.length;
+                    if (fragmentedBytes > maxMessage) return fail();
                     msgParts.push(payload);
-                    if (fin) { const text = Buffer.concat(msgParts).toString('utf8'); msgParts = []; handlers.onMessage && handlers.onMessage(text); }
+                    if (fin) {
+                        const text = Buffer.concat(msgParts, fragmentedBytes).toString('utf8');
+                        msgParts = []; fragmentedBytes = 0; handlers.onMessage?.(text);
+                    }
                 }
             }
-        });
-        socket.on('error', (err) => handlers.onError && handlers.onError(err));
-        handlers.onOpen && handlers.onOpen();
+        };
+        socket.on('data', consume);
+        socket.on('error', (err) => handlers.onError?.(err));
+        socket.on('close', () => handlers.onClose?.());
+        handlers.onOpen?.();
+        if (head.length) consume(head);
     });
-    req.on('response', (res) => handlers.onError && handlers.onError(new Error(`WebSocket upgrade refused (HTTP ${res.statusCode})`)));
+    req.on('response', (res) => { res.resume(); handlers.onError?.(new Error(`WebSocket upgrade refused (HTTP ${res.statusCode})`)); });
     req.on('timeout', () => { req.destroy(new Error('timeout')); });
     req.on('error', (err) => handlers.onError && handlers.onError(err));
     req.end();
@@ -1563,7 +1599,7 @@ async function queryTrueNasMaintenance(apiKey, endpoint) {
     };
 }
 
-function checkPort(host, port, timeout = 3000) {
+function checkPort(host, port, timeout = 3000, policy = { allowLoopback: true }) {
     return new Promise((resolve) => {
         const start = Date.now();
         const socket = new net.Socket();
@@ -1584,21 +1620,27 @@ function checkPort(host, port, timeout = 3000) {
         socket.on('timeout', () => done('offline'));
         socket.on('error', () => done('offline'));
         
-        socket.connect(port, host);
+        try {
+            if (net.isIP(host)) validateEgress(host, policy);
+            socket.connect({ port, host, lookup: guardedLookup(policy) });
+        } catch { done('offline'); }
     });
 }
 
 function readJsonBody(req, limit = 16384) {
     return new Promise((resolve) => {
         let body = '';
+        let bytes = 0;
         req.on('data', chunk => {
+            bytes += chunk.length;
+            if (bytes > limit) { req.destroy(); resolve(null); return; }
             body += chunk;
-            if (body.length > limit) req.destroy();
         });
         req.on('end', () => {
-            try { resolve(JSON.parse(body || '{}')); } catch (_) { resolve({}); }
+            try { resolve(JSON.parse(body || '{}', (key, value) => key === '__proto__' ? undefined : value)); } catch { resolve(null); }
         });
-        req.on('error', () => resolve({}));
+        req.on('error', () => resolve(null));
+        req.on('aborted', () => resolve(null));
     });
 }
 
@@ -1620,10 +1662,10 @@ function dockerRequest(method, p, host) {
         let target;
         try { target = new URL(p, host); } catch (e) { reject(e); return; }
         const lib = target.protocol === 'https:' ? require('https') : require('http');
-        const opts = { method, timeout: 9000, ...(target.protocol === 'https:' ? { agent: new (require('https').Agent)({ rejectUnauthorized: !tlsRelaxedFor(target) }) } : {}) };
+        const opts = { ...outboundOptions(target), method, timeout: 9000 };
         const rq = lib.request(target, opts, r => {
             let data = '';
-            r.on('data', c => data += c);
+            r.on('data', c => { data += c; if (data.length > 8e6) rq.destroy(new Error('Docker response too large')); });
             r.on('end', () => { let b = data; try { b = data ? JSON.parse(data) : {}; } catch (_) {} resolve({ status: r.statusCode || 0, body: b, raw: data }); });
         });
         rq.on('timeout', () => rq.destroy(new Error('timeout')));
@@ -1721,6 +1763,14 @@ async function resolveUnifiImage(model) {
    Adding integration #N is one entry here — it auto-appears in the catalog,
    gets vaulting/redaction free, is fetched generically, and renders as a tile.
    ============================================================================ */
+function safeAudioType(type) {
+    const mime = String(type || '').split(';')[0].trim().toLowerCase();
+    return /^audio\/(mpeg|mp4|aac|ogg|opus|webm|wav|wave|x-wav|flac|x-flac|x-m4a|x-aac|mp3)$/.test(mime) ? mime : 'application/octet-stream';
+}
+function safeImageType(type) {
+    const mime = String(type || '').split(';')[0].trim().toLowerCase();
+    return /^image\/(jpeg|png|gif|webp|avif|bmp|x-icon|vnd.microsoft.icon)$/.test(mime) ? mime : 'application/octet-stream';
+}
 function jsonRes(res, code, obj) { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); }
 // Template substitution for provider paths/bodies. `{{scope.key}}` inserts the
 // raw value (correct for headers/JSON); `{{enc:scope.key}}` percent-encodes it,
@@ -1771,68 +1821,96 @@ function igResolveAuth(a, cred) {
 // Classify an IP literal into a trust zone (IPv4 + the IPv6 cases that matter).
 function ipZone(ip) {
     ip = String(ip || '');
-    const m = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);   // IPv4-mapped IPv6 (dotted) → the IPv4
-    if (m) ip = m[1];
-    const mh = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(ip);   // IPv4-mapped IPv6 (hex, as Node normalizes it)
-    if (mh) { const a = parseInt(mh[1], 16), b = parseInt(mh[2], 16); ip = [(a >> 8) & 255, a & 255, (b >> 8) & 255, b & 255].join('.'); }
-    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(ip)) {
-        const o = ip.split('.').map(Number);
-        if (o.some(x => x > 255)) return 'invalid';
-        if (o[0] === 127) return 'loopback';
-        if (o[0] === 0) return 'unspecified';
-        if (o[0] === 169 && o[1] === 254) return 'linklocal';                                // incl. 169.254.169.254 cloud metadata
-        if (o[0] === 100 && o[1] === 100 && o[2] === 100 && o[3] === 200) return 'metadata';  // Alibaba metadata
-        if (o[0] === 10) return 'private';
-        if (o[0] === 172 && o[1] >= 16 && o[1] <= 31) return 'private';
-        if (o[0] === 192 && o[1] === 168) return 'private';
-        return 'public';
+    const kind = net.isIP(ip);
+    if (kind === 6) {
+        if (ip.includes('%')) return 'invalid';
+        // WHATWG normalizes full IPv6 spellings and dotted IPv4 tails.
+        const h = new URL('http://[' + ip + ']/').hostname.slice(1, -1);
+        const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+        if (mapped) {
+            const a = parseInt(mapped[1], 16), b = parseInt(mapped[2], 16);
+            return ipZone([a >>> 8, a & 255, b >>> 8, b & 255].join('.'));
+        }
+        if (h === '::1') return 'loopback';
+        if (h === '::') return 'unspecified';
+        const first = parseInt(h.split(':')[0], 16);
+        if ((first & 0xffc0) === 0xfe80) return 'linklocal';
+        if ((first & 0xfe00) === 0xfc00) return h === 'fd00:ec2::254' ? 'metadata' : 'private';
+        if ((first & 0xe000) === 0x2000 && first !== 0x2002) return 'public';
+        return 'invalid'; // includes multicast, deprecated compatible, translation and reserved ranges
     }
-    const low = ip.toLowerCase();
-    if (low === '::1') return 'loopback';
-    if (low === '::' || low === '') return 'unspecified';
-    if (low.startsWith('fe80')) return 'linklocal';
-    if (low.startsWith('fc') || low.startsWith('fd')) return 'private';                       // ULA
-    return 'public';
+    if (kind !== 4) return 'invalid';
+    const [a,b,c,d] = ip.split('.').map(Number);
+    if (a === 127) return 'loopback';
+    if (a === 0) return 'unspecified';
+    if (a === 169 && b === 254) return 'linklocal';
+    if (a === 100 && b === 100 && c === 100 && d === 200) return 'metadata';
+    if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+        (a === 100 && b >= 64 && b <= 127)) return 'private';
+    return a >= 224 ? 'invalid' : 'public';
 }
-// A homelab dashboard legitimately reaches loopback + LAN, so private ranges are NOT
-// blanket-blocked — but link-local (cloud metadata) and unspecified are never valid, and
-// the custom-tile proxy additionally must not reach loopback (Docker socket / the
-// dashboard's own admin API). Resolving the host first defeats decimal/hex/IPv4-mapped
-// and DNS-name bypasses. Throws on a blocked target.
-async function assertFetchTarget(rawUrl, opt) {
-    opt = opt || {};
-    const allowLoopback = !!opt.allowLoopback;
-    const allowPrivate = opt.allowPrivate !== false;
-    let u; try { u = new URL(rawUrl); } catch (e) { throw new Error('bad url'); }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('only http/https allowed');
-    const host = u.hostname.replace(/^\[|\]$/g, '');
-    let ips;
-    if (net.isIP(host)) ips = [host];
-    else { try { ips = (await dns.lookup(host, { all: true })).map(a => a.address); } catch (e) { throw new Error('cannot resolve host'); } }
-    if (!ips.length) throw new Error('host did not resolve');
-    for (const ip of ips) {
-        const z = ipZone(ip);
-        if (z === 'metadata' || z === 'linklocal' || z === 'unspecified' || z === 'invalid') throw new Error('blocked target: ' + z);
-        if (z === 'loopback' && !allowLoopback) throw new Error('blocked target: loopback');
-        if (z === 'private' && !allowPrivate) throw new Error('blocked target: private');
-    }
+function validateEgress(ip, opt) {
+    const z = ipZone(ip);
+    if ((z === 'public' && !opt.onlyPrivate) || (z === 'private' && opt.allowPrivate !== false) ||
+        (z === 'loopback' && opt.allowLoopback)) return;
+    const err = new Error('blocked target: ' + z);
+    err.code = 'CC_EGRESS_BLOCKED';
+    throw err;
+}
+function checkedUrl(input, opt) {
+    const url = new URL(input);
+    if (!['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol) || url.username || url.password)
+        throw new Error('Use an http(s) or WebSocket URL without embedded credentials');
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    if (net.isIP(host)) validateEgress(host, opt);
+    return { url, host };
+}
+async function assertFetchTarget(input, opt = {}) {
+    const { url, host } = checkedUrl(input, opt);
+    if (!['http:', 'https:'].includes(url.protocol)) throw new Error('only http/https allowed');
+    if (net.isIP(host)) return;
+    const addresses = await dns.lookup(host, { all: true });
+    if (!addresses.length) throw new Error('host did not resolve');
+    addresses.forEach(a => validateEgress(a.address, opt));
+}
+// Return the checked addresses straight to the socket. Never resolve a second
+// time after validation. Keep Host, TLS SNI and certificate host checks intact.
+function guardedLookup(opt, lookup = require('node:dns').lookup) {
+    return (hostname, options, callback) => {
+        lookup(hostname, { ...options, all: true }, (err, addresses) => {
+            if (err) return callback(err);
+            if (!addresses.length) return callback(new Error('host did not resolve'));
+            try { addresses.forEach(a => validateEgress(a.address, opt)); }
+            catch (e) { return callback(e); }
+            if (options.all) return callback(null, addresses);
+            callback(null, addresses[0].address, addresses[0].family);
+        });
+    };
+}
+function outboundOptions(input, opt = {}, explicitInsecure = false) {
+    const policy = { allowLoopback: true, ...opt };
+    const { url } = checkedUrl(input, policy);
+    const secure = url.protocol === 'https:' || url.protocol === 'wss:';
+    return { lookup: guardedLookup(policy), agent: false,
+        ...(secure ? { minVersion: 'TLSv1.2', rejectUnauthorized: !(explicitInsecure || tlsRelaxedFor(url)) } : {}) };
 }
 function igFetch(rawUrl, opt) {
     opt = opt || {};
     return new Promise((resolve) => {
         let u; try { u = new URL(rawUrl); } catch (e) { return resolve({ status: 0, error: 'bad url' }); }
-        // Cheap literal-IP guard on every proxied fetch — cloud-metadata / link-local /
-        // unspecified targets are never a legitimate provider (no DNS cost for IP hosts).
-        const _h = u.hostname.replace(/^\[|\]$/g, '');
-        if (net.isIP(_h)) { const z = ipZone(_h); if (z === 'linklocal' || z === 'metadata' || z === 'unspecified' || z === 'invalid') return resolve({ status: 0, error: 'blocked target' }); }
-        const lib = u.protocol === 'https:' ? require('https') : require('http');
-        const opts = { method: opt.method || 'GET', headers: Object.assign({ 'User-Agent': 'dashboard-server/1.0', 'Accept': opt.accept === 'prometheus' ? 'text/plain' : 'application/json' }, opt.headers || {}), timeout: opt.timeout || 6000 };   // 6s: a LAN provider answers fast; a long hang just stalls the poll batch
-        if (u.protocol === 'https:' && (opt.insecure || tlsRelaxedFor(u))) opts.rejectUnauthorized = false;
+        if (!['http:', 'https:'].includes(u.protocol)) return resolve({ status: 0, error: 'only http/https allowed' });
+        let egress;
+        try { egress = outboundOptions(u, opt.egress, opt.insecure === true); }
+        catch (e) { return resolve({ status: 0, error: e.message }); }
+        const lib = u.protocol === 'https:' ? https : http;
+        const opts = { ...egress, method: opt.method || 'GET', headers: Object.assign({ 'User-Agent': 'dashboard-server/1.0', 'Accept': opt.accept === 'prometheus' ? 'text/plain' : 'application/json' }, opt.headers || {}), timeout: opt.timeout || 6000 };
         let body = opt.body; if (body && typeof body !== 'string') { body = JSON.stringify(body); opts.headers['Content-Type'] = opts.headers['Content-Type'] || 'application/json'; }
         const req2 = lib.request(u, opts, (r) => {
             let data = ''; r.on('data', d => { data += d; if (data.length > 4e6) req2.destroy(new Error('too large')); });
             r.on('end', () => { let parsed = data; if (opt.accept !== 'prometheus') { try { parsed = JSON.parse(data); } catch (e) { } } resolve({ status: r.statusCode, body: parsed, raw: data, headers: r.headers || {} }); });
         });
+        const deadline = setTimeout(() => req2.destroy(new Error('timeout')), opt.timeout || 6000);
+        req2.once('close', () => clearTimeout(deadline));
         req2.on('timeout', () => req2.destroy(new Error('timeout')));
         req2.on('error', (err) => resolve({ status: 0, error: describeNetErr(err, u.host) }));
         if (body) req2.write(body);
@@ -1860,7 +1938,7 @@ async function igResolveSession(def, base, cred, cfg) {
         }
         const lhdr = Object.assign({}, auth.headers, lreq.headers || {});
         if (lbody != null) lhdr['Content-Type'] = lreq.contentType || 'application/x-www-form-urlencoded';
-        const lr = await igFetch(lurl, { method: lreq.method || 'GET', headers: lhdr, body: lbody, insecure: def.allowInsecure });
+        const lr = await igFetch(lurl, { method: lreq.method || 'GET', headers: lhdr, body: lbody, insecure: cfg.allowInsecure === true });
         if (lr.status < 200 || lr.status >= 300) {
             const b = lr.body || {};
             const why = (b.error && (b.error.message || b.error.code)) || b.detail || b.message || lr.error || ('HTTP ' + lr.status);
@@ -1893,11 +1971,11 @@ async function runIntegration(def, base, cred, cfg, test) {
         const qs = Object.entries(auth.query).concat(Object.entries(sessionQuery)).filter(([, v]) => v !== '').map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v));
         if (qs.length) url += (url.includes('?') ? '&' : '?') + qs.join('&');
         const body = rq.body ? JSON.parse(igApplyTpl(JSON.stringify(rq.body), { cred, cfg, base })) : undefined;
-        const r = await igFetch(url, { headers: Object.assign({}, auth.headers, sessionHeaders), method: rq.method, body, insecure: def.allowInsecure, accept: rq.accept });
+        const r = await igFetch(url, { headers: Object.assign({}, auth.headers, sessionHeaders), method: rq.method, body, insecure: cfg.allowInsecure === true, accept: rq.accept });
         if (r.status >= 200 && r.status < 300) { raw[rq.id] = r.body; meta[rq.id] = { status: r.status, headers: r.headers || {} }; }
-        else { if (test) return { ok: false, status: r.status, error: r.error || ('HTTP ' + r.status) }; if (!rq.optional) raw[rq.id] = undefined; }
+        else { if (test) return { ok: false, status: r.status, error: r.error || ('HTTP ' + r.status) }; if (!rq.optional) return { ok: false, status: r.status, error: r.error || ('HTTP ' + r.status) }; }
     }
-    if (test) { const k = def.testRequest || def.requests[0].id; return { ok: raw[k] !== undefined, sample: raw[k] }; }
+    if (test) { const k = def.testRequest || def.requests[0].id; return { ok: raw[k] !== undefined }; }
     // Optional second stage: a provider whose data needs a follow-up call per sub-resource
     // (e.g. qui → per-instance torrent stats) fetches it here, through the same
     // authenticated pipeline, and mutates `raw` before normalize. Best-effort — a failure
@@ -1907,7 +1985,7 @@ async function runIntegration(def, base, cred, cfg, test) {
             let url = base + path;
             const qs2 = Object.entries(auth.query).concat(Object.entries(sessionQuery)).filter(([, v]) => v !== '').map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v));
             if (qs2.length) url += (url.includes('?') ? '&' : '?') + qs2.join('&');
-            const r = await igFetch(url, { headers: Object.assign({}, auth.headers, sessionHeaders), insecure: def.allowInsecure });
+            const r = await igFetch(url, { headers: Object.assign({}, auth.headers, sessionHeaders), insecure: cfg.allowInsecure === true });
             return (r.status >= 200 && r.status < 300) ? r.body : undefined;
         };
         try { await def.postFetch(raw, { igGet, base, cfg }); } catch (e) { /* enrichment is best-effort */ }
@@ -1940,7 +2018,7 @@ async function runIntegrationAction(def, base, cred, cfg, actionId, params, opts
         if (typeof act.body === 'string') { body = igApplyTpl(act.body, ctx); headers['Content-Type'] = act.contentType || 'application/x-www-form-urlencoded'; }
         else { const o = {}; for (const [k, v] of Object.entries(act.body)) o[k] = typeof v === 'string' ? igApplyTpl(v, ctx) : v; body = JSON.stringify(o); headers['Content-Type'] = act.contentType || 'application/json'; }
     }
-    const r = await igFetch(url, { method: act.method || 'POST', headers, body, insecure: def.allowInsecure });
+    const r = await igFetch(url, { method: act.method || 'POST', headers, body, insecure: cfg.allowInsecure === true });
     if (r.status >= 200 && r.status < 300) return { ok: true, status: r.status };
     const b = r.body || {}; const why = (b.error && (b.error.message || b.error.code)) || b.detail || b.message || r.error || ('HTTP ' + r.status);
     return { ok: false, status: r.status, error: why };
@@ -1955,7 +2033,7 @@ function integrationCred(id) {
 // own address / credentials / name. An instance id is the bare "type" (the first one) or
 // "type#N" for extras; the part before '#' selects the definition, the full id keys config.
 function baseType(id) { return String(id || '').split('#')[0]; }
-function integrationDef(id) { return INTEGRATIONS[baseType(id)]; }
+function integrationDef(id) { const type = baseType(id); return Object.hasOwn(INTEGRATIONS, type) ? INTEGRATIONS[type] : undefined; }
 
 /* ── Dropped Needle server-side auth for the in-dashboard proxy routes ──
    Prefers the vaulted Plex-issued session token; falls back to a cached
@@ -2215,7 +2293,16 @@ const INTEGRATIONS = {
    client's per-source freshness ledger goes honestly stale instead of receiving
    a fabricated payload. */
 const sse = { clients: new Set(), last: {}, timers: null, nextId: 1 };
+function sseWritable(client) {
+    try {
+        if (client.res.writableNeedDrain || (authEnabled() && !hasSession(client.req))) {
+            client.res.destroy(); return false;
+        }
+        return !client.res.destroyed && !client.res.writableEnded;
+    } catch { client.res.destroy(); return false; }
+}
 function sseSend(client, event, payload) {
+    if (!sseWritable(client)) return;
     try { client.res.write(`id: ${sse.nextId++}\nevent: ${event}\ndata: ${JSON.stringify(payload)}\n\n`); }
     catch (e) { /* dead socket — the close handler cleans up */ }
 }
@@ -2258,7 +2345,7 @@ function sseStart() {
         setInterval(sseSampleHost, 15000),
         setInterval(sseSampleMedia, 5000),
         // comment-frame heartbeat keeps proxies/browsers from timing the stream out
-        setInterval(() => { for (const c of sse.clients) { try { c.res.write(': hb\n\n'); } catch (e) {} } }, 20000)
+        setInterval(() => { for (const c of sse.clients) { try { if (sseWritable(c)) c.res.write(': hb\n\n'); } catch (e) {} } }, 20000)
     ];
     sseSampleStatus(); sseSampleHost(); sseSampleMedia();
 }
@@ -2274,14 +2361,26 @@ const _statusCache = { body: null, at: 0, inflight: null };   // /api/status sin
 // Success is cached briefly; a FAILURE is cached longer so one unreachable
 // provider stops timing out on every single poll cycle (the "everything laggy"
 // cause). Cleared whenever settings change; bypassed by an explicit Test.
+const _widgetInflight = new Map();
+let widgetGeneration = 0;
 const _widgetCache = new Map();   // id -> { at, ok, out }
 const WIDGET_TTL_OK = 6000, WIDGET_TTL_FAIL = 20000;
 function auditLog(req, action, target, outcome) {
     // Sensitive-action journal: who did what, never the values. Append-only JSONL; must never break a request.
     try {
         const line = JSON.stringify({ ts: new Date().toISOString(), ip: (req && req.socket && req.socket.remoteAddress) || '', action, target: String(target || '').slice(0, 200), outcome: outcome || 'ok' }) + '\n';
-        fs.appendFile(AUDIT_PATH, line, () => {});
+        fs.appendFile(AUDIT_PATH, line, { mode: 0o600 }, () => {});
     } catch (e) { /* never throw from audit */ }
+}
+const loginBucket = { tokens: 10, ts: Date.now() };
+let loginsInFlight = 0;
+function reserveLogin() {
+    const now = Date.now();
+    loginBucket.tokens = Math.min(10, loginBucket.tokens + (now - loginBucket.ts) / 3000);
+    loginBucket.ts = now;
+    if (loginBucket.tokens < 1 || loginsInFlight >= 2) return false;
+    loginBucket.tokens--; loginsInFlight++;
+    return true;
 }
 const _rlBuckets = new Map();   // ip -> { tokens, ts }
 const RL_CAPACITY = 300, RL_REFILL_PER_SEC = 5;   // generous for dashboard polling; stops abuse loops/scanners
@@ -2296,19 +2395,16 @@ function rateLimited(ip) {
     b.tokens -= 1;
     return false;
 }
-// Auth password can come from the environment (DASHBOARD_PASSWORD, for GitOps /
-// container secrets) OR be set once during first-run setup (stored as a SHA-256
-// hash in the encrypted vault). Both are honored; env wins if both are present.
-// Auth is entirely optional — if neither is set, the dashboard is open.
+// Password changes invalidate v2 sessions. The signing key is domain-separated
+// from the vault via standard HKDF. Pre-v2 sessions require re-authentication.
 const SESSION_TTL_MS = 12 * 3600 * 1000;
-// Sessions are STATELESS: the cookie is `<expiryMs>.<HMAC-SHA256(vaultKey, expiry)>`,
-// validated by re-signing — there is no in-memory session store. So a session
-// survives a container restart (and works across multiple replicas) instead of
-// being wiped on every restart, which otherwise reads as an endless login loop.
-// The HMAC key is the persistent secret-vault key (stable across restarts).
-const _sessionKey = dashboardSecretKey();
-function signSession(exp) {
-    return String(exp) + '.' + crypto.createHmac('sha256', _sessionKey).update('cc-session|' + String(exp)).digest('base64url');
+let sessionKey;
+const revokedSessions = new Map();
+function signSession(exp, nonce = crypto.randomBytes(16).toString('base64url'), target) {
+    const epoch = _envAuthTarget ? envPassword : (target === undefined ? storedAuthTarget() : target);
+    const id = 'v2.' + exp + '.' + nonce;
+    sessionKey ||= Buffer.from(crypto.hkdfSync('sha256', dashboardSecretKey(), Buffer.alloc(0), 'command-center/session/v2', 32));
+    return id + '.' + crypto.createHmac('sha256', sessionKey).update(id).update('\0').update(epoch).digest('base64url');
 }
 function sha256hex(s) { return crypto.createHash('sha256').update(String(s)).digest('hex'); }
 // Password hashing uses Node's built-in scrypt — a slow, memory-hard, salted KDF
@@ -2330,19 +2426,41 @@ function verifyPassword(pw, stored) {
         }
         const [scheme, nStr, saltB64, hashB64] = stored.split('$');
         if (scheme !== 'scrypt' || !saltB64 || !hashB64) return false;
-        const N = Number(nStr) || SCRYPT_N;
+        const N = Number(nStr);
+        if (N !== SCRYPT_N) return false;
         const salt = Buffer.from(saltB64, 'base64'), target = Buffer.from(hashB64, 'base64');
+        if (salt.length !== 16 || target.length !== SCRYPT_KEYLEN) return false;
         const dk = crypto.scryptSync(String(pw), salt, target.length, { N, r: SCRYPT_R, p: SCRYPT_P, maxmem: 256 * 1024 * 1024 });
         return dk.length === target.length && crypto.timingSafeEqual(dk, target);
     } catch (e) { return false; }
 }
-function storedAuthTarget() { try { return (readSecretVault().auth || {}).passwordHash || ''; } catch (e) { return ''; } }
+async function verifyLogin(pw, target) {
+    if (typeof pw !== 'string' || pw.length > 1024) return false;
+    if (/^[0-9a-f]{64}$/i.test(target)) return verifyPassword(pw, target);
+    const [scheme, cost, saltB64, hashB64] = String(target).split('$');
+    if (scheme !== 'scrypt' || Number(cost) !== SCRYPT_N || !saltB64 || !hashB64) return false;
+    const salt = Buffer.from(saltB64, 'base64'), expected = Buffer.from(hashB64, 'base64');
+    if (salt.length !== 16 || expected.length !== SCRYPT_KEYLEN) return false;
+    const key = await scryptAsync(pw, salt, SCRYPT_KEYLEN, { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, maxmem: 128 * 1024 * 1024 });
+    return crypto.timingSafeEqual(key, expected);
+}
+function storedAuthTarget() { return (readSecretVault().auth || {}).passwordHash || ''; }
 // Hash the env password once at boot with a per-process salt so login is slow +
 // constant-time without persisting a salt for a value that lives in the environment.
-const _envAuthTarget = process.env.DASHBOARD_PASSWORD ? hashPassword(process.env.DASHBOARD_PASSWORD) : '';
+function configuredPassword() {
+    if (process.env.DASHBOARD_PASSWORD) return process.env.DASHBOARD_PASSWORD;
+    if (!process.env.DASHBOARD_PASSWORD_FILE) return '';
+    let password;
+    try { password = fs.readFileSync(process.env.DASHBOARD_PASSWORD_FILE, 'utf8').replace(/\r?\n$/, ''); }
+    catch { throw new Error('Configured password file is unreadable'); }
+    if (!password) throw new Error('Configured password file is empty');
+    return password;
+}
+const envPassword = configuredPassword();
+const _envAuthTarget = envPassword ? hashPassword(envPassword) : '';
 function authTarget() { return _envAuthTarget || storedAuthTarget(); }
 function authEnabled() { return !!authTarget(); }
-function authPasswordFromEnv() { return !!process.env.DASHBOARD_PASSWORD; }
+function authPasswordFromEnv() { return !!_envAuthTarget; }
 function setVaultAuthPassword(pw) {
     const v = readSecretVault(); v.auth = v.auth || {};
     if (pw) v.auth.passwordHash = hashPassword(pw); else delete v.auth.passwordHash;
@@ -2354,15 +2472,23 @@ function issueSession(req, res, extra) {
     res.end(JSON.stringify(Object.assign({ ok: true }, extra || {})));
 }
 function parseCookies(req) { const out = {}; String(req.headers.cookie || '').split(';').forEach(p => { const i = p.indexOf('='); if (i > 0) out[p.slice(0, i).trim()] = p.slice(i + 1).trim(); }); return out; }
-function hasSession(req) {
+function hasSession(req, target) {
     const tok = parseCookies(req).cc_session || '';
-    const dot = tok.indexOf('.');
-    if (dot < 1) return false;
-    const exp = Number(tok.slice(0, dot));
-    if (!Number.isFinite(exp) || exp <= Date.now()) return false;
-    const expected = signSession(exp);
-    if (tok.length !== expected.length) return false;
-    try { return crypto.timingSafeEqual(Buffer.from(tok), Buffer.from(expected)); } catch (e) { return false; }
+    const m = /^v2\.(\d{13})\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/.exec(tok);
+    if (!m || revokedSessions.has(tok)) return false;
+    const exp = Number(m[1]), now = Date.now();
+    if (exp <= now || exp > now + SESSION_TTL_MS) return false;
+    return crypto.timingSafeEqual(Buffer.from(tok), Buffer.from(signSession(exp, m[2], target)));
+}
+function revokeSession(req) {
+    const token = parseCookies(req).cc_session;
+    if (!hasSession(req)) return true;
+    const now = Date.now();
+    for (const [key, expiry] of revokedSessions) if (expiry <= now) revokedSessions.delete(key);
+    if (revokedSessions.size >= 10000) return false;
+    revokedSessions.set(token, Number(token.split('.')[1]));
+    for (const client of sse.clients) if (parseCookies(client.req).cc_session === token) client.res.end();
+    return true;
 }
 function timingSafeMatch(a, b) {
     // Hash both sides so lengths are equal, then constant-time compare.
@@ -2376,21 +2502,24 @@ function timingSafeMatch(a, b) {
    terminating reverse proxy (Caddy, Traefik, nginx). These helpers let it
    detect the real external scheme/host from forwarded headers and mint correct
    absolute URLs + Secure cookies — so it never has to be served over plain HTTP
-   to work. Set TRUST_PROXY=1 to honor X-Forwarded-* (default on; harmless on a
-   direct LAN bind). PUBLIC_URL pins the canonical external origin when known. */
-const TRUST_PROXY = process.env.TRUST_PROXY !== '0';
+   to work. Set TRUST_PROXY=1 to honor X-Forwarded-* (default off; enable on a
+   private listener behind a header-overwriting proxy). PUBLIC_URL pins the canonical external origin when known. */
+const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
+const PUBLIC_ORIGIN = PUBLIC_URL ? new URL(PUBLIC_URL).origin : '';
+if (PUBLIC_URL && (!/^https?:\/\//.test(PUBLIC_URL) || PUBLIC_URL !== PUBLIC_ORIGIN)) throw new Error('PUBLIC_URL must be an HTTP(S) origin without credentials or path');
+const BIND_HOST = process.env.BIND_HOST || '0.0.0.0';
 // Outbound TLS verification is ON by default. Many homelab services (UniFi,
 // TrueNAS, Proxmox) use self-signed certs; set ALLOW_INSECURE_TLS=1 to skip
 // verification for those upstreams, or supply a CA bundle via NODE_EXTRA_CA_CERTS.
 const ALLOW_INSECURE_TLS = process.env.ALLOW_INSECURE_TLS === '1';
+const ALLOW_INSECURE_LAN_TLS = process.env.ALLOW_INSECURE_LAN_TLS === '1';
 function reqScheme(req) {
     if (PUBLIC_URL) { try { return new URL(PUBLIC_URL).protocol.replace(':', ''); } catch (e) {} }
     if (TRUST_PROXY) {
         const xf = (req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
-        if (xf) return xf;
+        if (xf === 'http' || xf === 'https') return xf;
         if ((req.headers['x-forwarded-ssl'] || '') === 'on') return 'https';
-        if (req.headers['forwarded'] && /proto=https/i.test(req.headers['forwarded'])) return 'https';
     }
     return (req.socket && req.socket.encrypted) ? 'https' : 'http';
 }
@@ -2413,11 +2542,23 @@ function reqIsTls(req) {
         const xf = (req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
         if (xf) return xf === 'https';
         if ((req.headers['x-forwarded-ssl'] || '') === 'on') return true;
-        if (req.headers['forwarded'] && /proto=https/i.test(req.headers['forwarded'])) return true;
     }
     return false;
 }
 function isSecureRequest(req) { return reqIsTls(req); }
+function requestOrigin(req) {
+    return PUBLIC_ORIGIN || (isSecureRequest(req) ? 'https://' : 'http://') + reqHost(req);
+}
+function csrfAllowed(req) {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return true;
+    const h = req.headers, expected = requestOrigin(req);
+    if (h['sec-fetch-site'] === 'cross-site') return false;
+    if (h.origin) return h.origin === expected;
+    if (h.referer) {
+        try { return new URL(h.referer).origin === expected; } catch { return false; }
+    }
+    return !TRUST_PROXY && !h['sec-fetch-site'] && ipZone(req.socket?.remoteAddress) === 'loopback';
+}
 function publicOrigin(req) { return PUBLIC_URL || `${reqScheme(req)}://${reqHost(req)}`; }
 // Build a Set-Cookie that upgrades to Secure automatically behind TLS.
 // SameSite=Lax (not Strict): behind an authenticating reverse proxy (Pangolin,
@@ -2523,7 +2664,7 @@ const CC_MANIFEST = JSON.stringify({
         { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
     ],
 });
-const CC_SW = "const C='cc-shell-v1';\nself.addEventListener('install',function(e){self.skipWaiting();});\nself.addEventListener('activate',function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k!==C;}).map(function(k){return caches.delete(k);}));}).then(function(){return self.clients.claim();}));});\nself.addEventListener('fetch',function(e){var req=e.request;if(req.method!=='GET')return;var u=new URL(req.url);if(u.origin!==self.location.origin)return;if(u.pathname.indexOf('/api/')===0)return;e.respondWith(fetch(req).then(function(r){if(r&&r.ok){var rc=r.clone();caches.open(C).then(function(c){c.put(req,rc);}).catch(function(){});}return r;}).catch(function(){return caches.match(req).then(function(m){return m||caches.match('/');});}));});";
+const CC_SW = "const C='cc-public-v2';\nself.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));\nself.addEventListener('activate',e=>e.waitUntil(caches.delete('cc-shell-v1').then(()=>self.clients.claim())));\nself.addEventListener('fetch',e=>{const r=e.request,u=new URL(r.url);if(r.method!=='GET'||u.origin!==self.location.origin||u.pathname.startsWith('/api/'))return;if(r.mode==='navigate'){e.respondWith(fetch(r).catch(()=>new Response('Command Center is offline. Reconnect to load your dashboard.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8'}})));return;}if(!/^\\/(fonts\\/|icons\\/|icon[.-]|apple-touch-icon\\.png|manifest\\.webmanifest)/.test(u.pathname))return;e.respondWith(fetch(r).then(resp=>{if(resp.ok){const c=resp.clone();e.waitUntil(caches.open(C).then(cache=>cache.put(r,c)).catch(()=>{}));}return resp;}).catch(async()=>{const c=await caches.open(C);return (await c.match(r))||Response.error();}));});";
 
 /* ═══════════════════════════ DEMO MODE ═══════════════════════════
    `DEMO=1` serves a realistic, fully synthetic homelab so the UI is explorable
@@ -2827,7 +2968,20 @@ async function demoRoute(req, res) {
 }
 
 const LOG_REQUESTS = /^(1|true|on|yes)$/i.test((process.env.LOG_REQUESTS || '').trim());
-const server = http.createServer(async (req, res) => {
+const server = http.createServer((req, res) => {
+    handleRequest(req, res).catch(() => {
+        console.error('Command Center could not complete a request');
+        if (res.headersSent) res.destroy();
+        else jsonRes(res, 503, { error: 'Command Center is temporarily unavailable' });
+    });
+});
+async function handleRequest(req, res) {
+    const logPath = req.url.split('?')[0].slice(0, 250);
+    if (req.url.startsWith('/api/')) {
+        res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+    }
     // Opt-in access log (LOG_REQUESTS=1): one line per request — method, path,
     // status, timing, whether a session cookie rode along, and whether the
     // response issued one. Enough to watch a login/session problem unfold request
@@ -2839,8 +2993,7 @@ const server = http.createServer(async (req, res) => {
             try {
                 const sent = parseCookies(req).cc_session ? 'sent' : 'none';
                 const set = res.getHeader('Set-Cookie') ? ' set-cookie=yes' : '';
-                const extra = req._logExtra ? ` (${req._logExtra})` : '';   // e.g. which provider a /api/live or /api/widget call was for
-                console.log(`[req] ${req.method} ${req.url}${extra} -> ${res.statusCode} ${Date.now() - _t0}ms cc_session=${sent}${set}`);
+                console.log(`[req] ${req.method} ${logPath.startsWith('/api/') ? 'api' : 'asset'} -> ${res.statusCode} ${Date.now() - _t0}ms cc_session=${sent}${set}`);
             } catch (e) {}
         });
     }
@@ -2852,35 +3005,28 @@ const server = http.createServer(async (req, res) => {
         return;
     }
     // ── gate 2: cross-origin state-changing requests are rejected (CSRF defense) ──
-    const origin = req.headers.origin || '';
-    const host = req.headers.host || '';
-    const clientIsLoopback = /^(::1$|127\.|::ffff:127\.)/.test(clientIp);
-    const originOk = o => o === `http://${host}` || o === `https://${host}` || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(o);
-    const sameOrigin = origin ? originOk(origin) : true;
-    // CSRF: reject cross-origin POSTs. A POST with NEITHER Origin NOR a same-origin
-    // Referer is only trusted from loopback (local tooling) — a browser always sends
-    // at least one, so this closes the missing-Origin bypass. The session cookie is
-    // also SameSite=Strict, so a cross-site request can't carry a session regardless.
-    if (req.method === 'POST') {
-        const referer = req.headers.referer || '';
-        const refererOk = referer && (() => { try { return originOk(new URL(referer).origin); } catch (e) { return false; } })();
-        const trusted = origin ? originOk(origin) : (refererOk || clientIsLoopback);
-        if (!trusted) {
-            auditLog(req, 'csrf.reject', req.url, 'blocked');
-            res.writeHead(403, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ error: 'cross-origin request rejected' }));
-            return;
-        }
+    if (!csrfAllowed(req)) {
+        auditLog(req, 'csrf.reject', '', 'blocked');
+        jsonRes(res, 403, { error: 'cross-origin request rejected' });
+        return;
     }
-    // ── gate 3: optional password gate (env DASHBOARD_PASSWORD or a setup password) ──
-    if (authEnabled()) {
+    const origin = req.headers.origin || '';
+    const sameOrigin = origin === requestOrigin(req);
+    // ── gate 3: optional password gate ──
+    const activeAuth = authTarget();
+    if (activeAuth) {
         if (req.url === '/api/login' && req.method === 'POST') {
-            const body = await readJsonBody(req).catch(() => ({}));
-            const pw = (body && body.password) || '';
+            const body = await readJsonBody(req);
+            const pw = body && body.password;
             const target = authTarget();
-            const ok = verifyPassword(pw, target);
+            if (!reserveLogin()) {
+                res.setHeader('Retry-After', '3');
+                jsonRes(res, 429, { ok: false, error: 'Too many sign-in attempts' }); return;
+            }
+            let ok;
+            try { ok = await verifyLogin(pw, target) && target === authTarget(); }
+            finally { loginsInFlight--; }
             auditLog(req, 'auth.login', '', ok ? 'ok' : 'denied');
-            console.log(`[auth] login ${ok ? 'OK' : 'DENIED'} — source=${_envAuthTarget ? 'env DASHBOARD_PASSWORD' : 'password set in UI'}, scheme=${reqScheme(req)} (x-forwarded-proto=${req.headers['x-forwarded-proto'] || 'none'}), host=${reqHost(req)}, issuing cookie Secure=${cookieSecure(req) ? 'yes' : 'no'}`);
             if (!ok) { res.writeHead(401, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: false, error: 'invalid password' })); return; }
             // Transparently upgrade a legacy sha256 vault hash to scrypt on success.
             if (!_envAuthTarget && /^[0-9a-f]{64}$/i.test(String(target))) { try { setVaultAuthPassword(pw); } catch (e) {} }
@@ -2888,18 +3034,17 @@ const server = http.createServer(async (req, res) => {
             return;
         }
         if (req.url === '/api/logout' && req.method === 'POST') {
-            // Stateless tokens can't be revoked server-side; clearing the cookie
-            // logs this browser out (the token self-expires at its 12h TTL).
+            if (!revokeSession(req)) { jsonRes(res, 503, { error: 'Unable to revoke session now' }); return; }
             auditLog(req, 'auth.logout', '', 'ok');
-            res.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': `cc_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0` });
+            res.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': sessionCookie(req, 'cc_session', '', 0) });
             res.end(JSON.stringify({ ok: true }));
             return;
         }
         // Endpoints reachable WITHOUT a session even when auth is on:
-        //   /api/login (above), /api/stream handshake, /api/meta (liveness).
-        const open = req.url === '/api/stream' || req.url === '/api/meta';
-        if (req.url.startsWith('/api/') && !open && !hasSession(req)) {
-            log401(req.url, !!parseCookies(req).cc_session);
+        //   /api/login (above), /api/meta (liveness).
+        const open = req.url === '/api/meta';
+        if (req.url.startsWith('/api/') && !open && !hasSession(req, activeAuth)) {
+            log401('/api', !!parseCookies(req).cc_session);
             // WWW-Authenticate marks this as a SESSION 401. Provider proxies
             // (/api/live, /api/widget) relay upstream 401s without it — the client
             // only shows the lock screen when this header is present, so a
@@ -2914,8 +3059,11 @@ const server = http.createServer(async (req, res) => {
     if (req.url === '/api/setup/password' && req.method === 'POST') {
         if (authEnabled() && !hasSession(req)) { res.writeHead(401, { 'Content-Type': 'application/json', 'WWW-Authenticate': 'CC-Session' }); res.end(JSON.stringify({ error: 'authentication required' })); return; }
         if (authPasswordFromEnv()) { res.writeHead(409, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: false, error: 'password is managed by DASHBOARD_PASSWORD in the environment' })); return; }
-        const body = await readJsonBody(req).catch(() => ({}));
-        const pw = String((body && body.password) || '');
+        const body = await readJsonBody(req);
+        if (!body || typeof body.password !== 'string' || body.password.length > 1024) {
+            jsonRes(res, 400, { ok: false, error: 'A valid password field is required' }); return;
+        }
+        const pw = body.password;
         if (pw && pw.length < 12) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: false, error: 'password must be at least 12 characters' })); return; }
         setVaultAuthPassword(pw || '');
         auditLog(req, 'auth.set-password', '', pw ? 'set' : 'cleared');
@@ -2927,7 +3075,7 @@ const server = http.createServer(async (req, res) => {
     // ── demo mode: synthetic data endpoints, real handler for everything else ──
     if (DEMO) { try { if (await demoRoute(req, res)) return; } catch (e) { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'demo: ' + e.message })); return; } }
 
-    // Same-origin by default. Only echo trusted local origins for browser tooling.
+    // Only echo the canonical same origin.
     if (sameOrigin) {
         if (origin) res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Vary', 'Origin');
@@ -2938,7 +3086,9 @@ const server = http.createServer(async (req, res) => {
     // Transparent gzip for large text/JSON responses (e.g. the ~500KB Node
     // Exporter /metrics payload). Buffers headers until end so we can add
     // Content-Encoding; skips streamed (res.write) and binary responses.
-    if (/\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+    const vary = res.getHeader('Vary');
+    res.setHeader('Vary', vary ? vary + ', Accept-Encoding' : 'Accept-Encoding');
+    if (String(req.headers['accept-encoding'] || '').split(',').some(e => /^\s*gzip\s*(?:;\s*q\s*=\s*(?!0(?:\.0*)?\s*$)[0-9.]+)?\s*$/i.test(e))) {
         const rawWriteHead = res.writeHead.bind(res), rawEnd = res.end.bind(res), rawWrite = res.write.bind(res);
         let hStatus = 200, hHeaders = {}, flushed = false, streaming = false;
         const flush = () => { if (!flushed) { flushed = true; rawWriteHead(hStatus, hHeaders); } };
@@ -2963,12 +3113,11 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.url === '/' || req.url === '/index.html') {
-        // The GAUGE UI is the dashboard, served with CSP + hardening headers.
-        fs.readFile(path.join(__dirname, 'app.html'), (err, data) => {
-            if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('app.html not found'); return; }
-            res.writeHead(200, Object.assign({ 'Content-Type': 'text/html', 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Pragma': 'no-cache', 'Expires': '0' }, securityHeaders(req)));
-            res.end(injectDashboardSettings(data.toString('utf8')));
-        });
+        const html = await fs.promises.readFile(DASHBOARD_PATH, 'utf8').catch(() => null);
+        if (!html) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('app.html not found'); return; }
+        const page = injectDashboardSettings(html, req);
+        res.writeHead(200, Object.assign({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, securityHeaders(req)));
+        res.end(page);
     } else if (['/v2', '/v2.html', '/app-v2.html', '/app', '/app.html', '/classic', '/classic.html'].includes(req.url)) {
         // Every old surface URL collapses to the one canonical dashboard.
         res.writeHead(302, { 'Location': '/' });
@@ -2980,14 +3129,21 @@ const server = http.createServer(async (req, res) => {
         const im = /^\/icons\/([a-z0-9-]{1,60})\.svg$/.exec(req.url);
         if (!im) { res.writeHead(400, { 'Content-Type': 'text/plain' }); res.end('bad icon path'); return; }
         const iconFile = path.join(ICON_DIR, im[1] + '.svg');
+        res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+        res.setHeader('X-Content-Type-Options', 'nosniff');
         fs.readFile(iconFile, (err, data) => {
             if (!err) { res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=604800, immutable' }); res.end(data); return; }
+            try {
+                const cached = fs.readFileSync(path.join(ICON_CACHE_DIR, im[1] + '.svg'));
+                res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=604800' }); res.end(cached); return;
+            } catch { /* not cached */ }
+            if (process.env.FETCH_MISSING_ICONS !== '1') { res.writeHead(404); res.end(); return; }
             fetchTextUrl(`https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/${im[1]}.svg`).then(svg => {
                 // Accept an optional XML prolog / doctype / comments before <svg>
                 // (many icons ship a "<?xml …?>" header) — but stay anchored so an
                 // error page that merely contains <svg> somewhere can't slip through.
                 if (!/^\s*(?:<\?xml[^>]*\?>\s*|<!doctype[^>]*>\s*|<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(svg)) throw new Error('not an svg');
-                try { fs.mkdirSync(ICON_DIR, { recursive: true }); fs.writeFileSync(iconFile, svg); } catch (e) { /* cache best-effort */ }
+                try { fs.mkdirSync(ICON_CACHE_DIR, { recursive: true }); fs.writeFileSync(path.join(ICON_CACHE_DIR, im[1] + '.svg'), svg, { mode: 0o600 }); } catch { /* cache best-effort */ }
                 res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=604800, immutable' });
                 res.end(svg);
             }).catch(() => { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('icon not found'); });
@@ -3018,6 +3174,7 @@ const server = http.createServer(async (req, res) => {
             res.end(png);
         } catch (e) { res.writeHead(500, { 'Content-Type': 'text/plain' }); res.end('icon error'); }
     } else if (req.url === '/api/meta') {
+        if (activeAuth && !hasSession(req, activeAuth)) { jsonRes(res, 200, { ok: true, authEnabled: true }); return; }
         // Live system metadata for Settings → About / Automation / intelligence.
         // Everything here is measured, not configured — no fabricated values.
         let iconCount = 0, auditBytes = 0;
@@ -3029,7 +3186,8 @@ const server = http.createServer(async (req, res) => {
             uptimeSec: Math.round((Date.now() - SERVER_STARTED_AT) / 1000),
             node: process.version, platform: process.platform, pid: process.pid, port: PORT,
             authEnabled: authEnabled(), authFromEnv: authPasswordFromEnv(),
-            insecureTls: ALLOW_INSECURE_TLS,
+            insecureTls: ALLOW_INSECURE_TLS || ALLOW_INSECURE_LAN_TLS,
+            openssl: process.versions.openssl,
             sse: { clients: sse.clients.size, samplersActive: !!sse.timers },
             catalog: Object.keys(INTEGRATIONS).length,
             services: visibleServices().length,
@@ -3058,8 +3216,9 @@ const server = http.createServer(async (req, res) => {
             res.end(JSON.stringify({ entries: [], error: e.message }));
         }
     } else if (req.url === '/api/settings/full' && req.method === 'GET') {
-        // Full backup — includes decrypted secrets. Auth-gated like every /api
-        // route (gate 3 above already 401s an unauthenticated caller).
+        // Redacted export remains available without built-in auth. Plaintext
+        // credential export always requires a configured, authenticated session.
+        if (!activeAuth) { jsonRes(res, 403, { error: 'Enable Command Center sign-in before exporting credentials' }); return; }
         res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify(fullDashboardSettings()));
     } else if (req.url === '/api/settings' && req.method === 'GET') {
@@ -3068,13 +3227,13 @@ const server = http.createServer(async (req, res) => {
     } else if (req.url === '/api/settings' && req.method === 'POST') {
         try {
             const payload = await readJsonBody(req);
-            if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+            if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !Object.keys(payload).length) {
                 res.writeHead(400, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify({ error: 'Invalid settings payload' }));
                 return;
             }
             writeDashboardSettings(mergeSensitiveSettings(payload, readDashboardSettings()));
-            _widgetCache.clear(); _statusCache.at = 0;   // config changed — next poll is fresh
+            _widgetCache.clear(); _widgetInflight.clear(); widgetGeneration++; _statusCache.at = 0;   // config changed — next poll is fresh
             auditLog(req, 'settings.save', Object.keys(payload).join(','), 'ok');
             // If UniFi settings changed, drop the cached login session so the next
             // status fetch re-authenticates with the new URL / username / password.
@@ -3283,7 +3442,8 @@ const server = http.createServer(async (req, res) => {
             res.writeHead(404, { 'Content-Type': 'text/plain' });
             res.end('device image error');
         }
-    } else if (req.url === '/api/stream') {
+    } else if (req.url === '/api/stream' && req.method === 'GET') {
+        if (sse.clients.size >= 100) { jsonRes(res, 503, { error: 'Live connection limit reached' }); return; }
         // SSE realtime: status/host/media channels. The gate above already applied
         // rate-limiting + (opt-in) auth, same as every other /api route.
         res.writeHead(200, {
@@ -3293,12 +3453,12 @@ const server = http.createServer(async (req, res) => {
             'X-Accel-Buffering': 'no'
         });
         res.write('retry: 3000\n\n');   // EventSource reconnect hint
-        const client = { res };
+        const client = { res, req };
         sse.clients.add(client);
         sseStart();   // idempotent; samplers only run while ≥1 client is connected
         // Replay the latest snapshot per channel so a new client is instantly current.
         for (const ev of ['status', 'host', 'media']) if (sse.last[ev]) sseSend(client, ev, sse.last[ev]);
-        req.on('close', () => { sse.clients.delete(client); if (!sse.clients.size) sseStop(); });
+        res.on('close', () => { sse.clients.delete(client); if (!sse.clients.size) sseStop(); });
     } else if (req.url === '/api/containers/summary') {
         // Server-parsed cAdvisor summary (single-flight, 15s TTL — under the 20s
         // route tick; cAdvisor's own scrape is CPU-heavy, so don't hammer it).
@@ -3384,6 +3544,7 @@ const server = http.createServer(async (req, res) => {
             const url = `${TRACEARR_BASE}${path}`;
             try {
                 const proxyReq = require(TRACEARR_BASE.startsWith('https:') ? 'https' : 'http').get(url, {
+                    ...outboundOptions(url),
                     headers: { 'Accept': 'application/json' },
                     timeout: 5000
                 }, (proxyRes) => {
@@ -3451,22 +3612,35 @@ const server = http.createServer(async (req, res) => {
         try {
             const payload = await readJsonBody(req);
             req._logExtra = (payload && payload.type) || '?';   // name the provider in the request log
-            const instId = (payload && payload.type) || '';
+            const instId = typeof payload?.type === 'string' && /^[a-z0-9-]+(?:#\d{1,6})?$/.test(payload.type) ? payload.type : '';
             const def = integrationDef(instId);   // "sonarr#2" -> the Sonarr definition
             if (!def) { jsonRes(res, 404, { ok: false, error: 'unknown integration' }); return; }
             const settings = readDashboardSettings();
             const cfg = (settings.integrations && settings.integrations[instId]) || {};   // config keyed by instance
             const base = ((storedEndpoint(instId) || cfg.url || def.defaultUrl) || '').replace(/\/+$/, '');
             if (!base) { jsonRes(res, 400, { ok: false, error: 'No URL configured' }); return; }
+            if (payload.test !== true && !cfg.enabled) { jsonRes(res, 400, { ok: false, error: 'provider not enabled' }); return; }
             // Serve a fresh cached result (skip for an explicit Test).
             const cached = _widgetCache.get(instId);
-            if (!payload.test && cached && (Date.now() - cached.at) < (cached.ok ? WIDGET_TTL_OK : WIDGET_TTL_FAIL)) {
+            if (!payload.test && cached && (Date.now() - cached.at) < (cached.ok ? Math.max(WIDGET_TTL_OK, (def.poll || 20) * 1000) : WIDGET_TTL_FAIL)) {
                 jsonRes(res, cached.ok ? 200 : 502, Object.assign({ type: instId, cached: true }, cached.out, { updatedAt: cached.at }));
                 return;
             }
             const cred = integrationCred(instId);
-            const out = await runIntegration(def, base, cred, cfg, payload.test);
-            if (!payload.test) _widgetCache.set(instId, { at: Date.now(), ok: out.ok !== false, out });
+            let pending = payload.test ? null : _widgetInflight.get(instId);
+            if (!pending) {
+                const generation = widgetGeneration;
+                pending = runIntegration(def, base, cred, cfg, payload.test === true);
+                if (!payload.test) {
+                    _widgetInflight.set(instId, pending);
+                    const clear = () => { if (_widgetInflight.get(instId) === pending) _widgetInflight.delete(instId); };
+                    pending.then(result => {
+                        if (generation === widgetGeneration) _widgetCache.set(instId, { at: Date.now(), ok: result.ok !== false, out: result });
+                        clear();
+                    }, clear);
+                }
+            }
+            const out = await pending;
             jsonRes(res, out.ok === false && payload.test ? 200 : (out.ok === false ? 502 : 200), Object.assign({ type: instId }, out, { updatedAt: Date.now() }));
         } catch (e) { jsonRes(res, 500, { ok: false, error: e.message }); }
     } else if (req.url === '/api/integration/action' && req.method === 'POST') {
@@ -3504,9 +3678,9 @@ const server = http.createServer(async (req, res) => {
             const headers = await dnAuthHeaders();
             const u = new URL(dnBaseUrl() + p);
             const lib2 = u.protocol === 'https:' ? require('https') : require('http');
-            const preq = lib2.get(u, { headers, timeout: 12000 }, (pr) => {
+            const preq = lib2.get(u, { ...outboundOptions(u), headers, timeout: 12000 }, (pr) => {
                 if (pr.statusCode !== 200) { res.writeHead(pr.statusCode === 404 ? 404 : 502, { 'Content-Type': 'text/plain' }); res.end('cover unavailable'); pr.resume(); return; }
-                res.writeHead(200, { 'Content-Type': pr.headers['content-type'] || 'image/jpeg', 'Cache-Control': 'public, max-age=86400' });
+                res.writeHead(200, { 'Content-Type': safeImageType(pr.headers['content-type']), 'Cache-Control': 'private, max-age=86400', 'Content-Security-Policy': 'sandbox; default-src \'none\'' });
                 pr.pipe(res);
             });
             preq.on('timeout', () => preq.destroy(new Error('timeout')));
@@ -3528,11 +3702,10 @@ const server = http.createServer(async (req, res) => {
             const hdrs = { Authorization: auth.Authorization, 'User-Agent': 'command-center/player' };
             if (req.headers.range) hdrs['Range'] = req.headers.range;
             const lib3 = u.protocol === 'https:' ? require('https') : require('http');
-            const opts = { method: req.method, headers: hdrs, timeout: 20000 };
-            if (u.protocol === 'https:' && tlsRelaxedFor(u)) opts.rejectUnauthorized = false;
+            const opts = { ...outboundOptions(u), method: req.method, headers: hdrs, timeout: 20000 };
             const preq = lib3.request(u, opts, (pr) => {
                 if (pr.statusCode >= 400) { res.writeHead(pr.statusCode === 404 ? 404 : pr.statusCode === 416 ? 416 : 502, { 'Content-Type': 'text/plain' }); res.end('stream unavailable'); pr.resume(); return; }
-                const h = { 'Content-Type': pr.headers['content-type'] || 'audio/mpeg', 'Accept-Ranges': pr.headers['accept-ranges'] || 'bytes', 'Cache-Control': 'no-store' };
+                const h = { 'Content-Type': safeAudioType(pr.headers['content-type']), 'Accept-Ranges': pr.headers['accept-ranges'] || 'bytes', 'Cache-Control': 'no-store' };
                 if (pr.headers['content-length']) h['Content-Length'] = pr.headers['content-length'];
                 if (pr.headers['content-range']) h['Content-Range'] = pr.headers['content-range'];
                 res.writeHead(pr.statusCode, h);
@@ -3541,7 +3714,7 @@ const server = http.createServer(async (req, res) => {
             });
             preq.on('timeout', () => preq.destroy(new Error('timeout')));
             preq.on('error', () => { try { res.writeHead(502, { 'Content-Type': 'text/plain' }); res.end('stream fetch failed'); } catch (e) {} });
-            req.on('close', () => preq.destroy());   // client aborted (skip / seek) — drop upstream
+            res.on('close', () => preq.destroy());   // client aborted (skip / seek) — drop upstream
             preq.end();
         } catch (e) { try { res.writeHead(502, { 'Content-Type': 'text/plain' }); res.end('stream error'); } catch (_) {} }
     } else if (req.url === '/api/dn/query' && req.method === 'POST') {
@@ -3747,7 +3920,7 @@ const server = http.createServer(async (req, res) => {
             // Custom-tile proxy: resolve + reject loopback (Docker socket / own admin
             // API), link-local/cloud-metadata and unspecified. LAN (private) is allowed —
             // hitting a JSON endpoint on the network is the feature.
-            try { await assertFetchTarget(tile.url, { allowLoopback: false, allowPrivate: true }); }
+            try { checkedUrl(tile.url, { allowLoopback: false, allowPrivate: true }); }
             catch (e) { jsonRes(res, 400, { ok: false, error: 'blocked host: ' + e.message }); return; }
             const headers = {};
             // Header value lives in the encrypted vault (settings only ever hold the
@@ -3755,7 +3928,7 @@ const server = http.createServer(async (req, res) => {
             const headerVal = ((readSecretVault().customTiles || {})[String(tile.id)])
                 || ((tile.headerVal && !isSecretPlaceholder(tile.headerVal)) ? tile.headerVal : '');
             if (tile.headerName && headerVal) headers[tile.headerName] = headerVal;
-            const r = await igFetch(tile.url, { headers, insecure: !!tile.allowInsecure });
+            const r = await igFetch(tile.url, { headers, insecure: !!tile.allowInsecure, egress: { allowLoopback: false } });
             if (r.status < 200 || r.status >= 300) { jsonRes(res, 200, { ok: false, error: r.error || ('HTTP ' + r.status) }); return; }
             const dig = (obj, path) => { let v = obj; (path || '').split('.').filter(Boolean).forEach(k => { v = (v == null) ? v : v[/^\d+$/.test(k) ? Number(k) : k]; }); return v; };
             const fields = (Array.isArray(tile.mappings) ? tile.mappings : []).map(m => { const v = dig(r.body, m.path); return { label: m.label || m.path, value: (v == null || typeof v === 'object') ? '—' : v, kind: m.kind || 'text' }; });
@@ -3789,8 +3962,7 @@ const server = http.createServer(async (req, res) => {
         if (!target.searchParams.get('from')) target.searchParams.set('from', 'now-6h');
         if (!target.searchParams.get('to')) target.searchParams.set('to', 'now');
         const lib = target.protocol === 'https:' ? require('https') : require('http');
-        const opts = { headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'image/png' }, timeout: 25000 };
-        if (target.protocol === 'https:') opts.rejectUnauthorized = !tlsRelaxedFor(target);
+        const opts = { ...outboundOptions(target), headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'image/png' }, timeout: 25000 };
         const gReq = lib.get(target, opts, (gRes) => {
             if (gRes.statusCode < 200 || gRes.statusCode >= 300) {
                 gRes.resume();
@@ -3798,7 +3970,7 @@ const server = http.createServer(async (req, res) => {
                 res.end(JSON.stringify({ error: 'Grafana render failed', status: gRes.statusCode, hint: gRes.statusCode === 404 ? 'Install the grafana-image-renderer plugin and verify the panel uid/panelId.' : 'Check the Grafana URL, token, and that the service account has Viewer access.' }));
                 return;
             }
-            res.writeHead(200, { 'Content-Type': gRes.headers['content-type'] || 'image/png', 'Cache-Control': 'private, max-age=20' });
+            res.writeHead(200, { 'Content-Type': safeImageType(gRes.headers['content-type']), 'Cache-Control': 'private, max-age=20' });
             gRes.pipe(res);
         });
         gReq.on('timeout', () => gReq.destroy(new Error('render timeout')));
@@ -3822,14 +3994,9 @@ const server = http.createServer(async (req, res) => {
         }
         let target;
         try {
-            const baseHost = new URL(trBase).hostname;
-            if (/^https?:\/\//i.test(rawSrc)) {
-                target = new URL(rawSrc);
-                if (target.hostname !== baseHost) throw new Error('blocked external image proxy target');
-            } else {
-                const rel = rawSrc.startsWith('/') ? rawSrc : `/${rawSrc}`;
-                target = new URL(rel, trBase);
-            }
+            target = new URL(rawSrc, trBase);
+            if (target.origin !== new URL(trBase).origin || target.username || target.password)
+                throw new Error('blocked external image proxy target');
         } catch (err) {
             res.writeHead(400, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ error: 'invalid src' }));
@@ -3838,6 +4005,7 @@ const server = http.createServer(async (req, res) => {
 
         const lib = target.protocol === 'https:' ? require('https') : require('http');
         const imgReq = lib.get(target, {
+            ...outboundOptions(target),
             headers: {
                 'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
                 'User-Agent': 'dashboard-server/1.0',
@@ -3852,7 +4020,7 @@ const server = http.createServer(async (req, res) => {
                 return;
             }
             res.writeHead(200, {
-                'Content-Type': imgRes.headers['content-type'] || 'image/jpeg',
+                'Content-Type': safeImageType(imgRes.headers['content-type']),
                 'Cache-Control': 'private, max-age=300'
             });
             imgRes.pipe(res);
@@ -3900,6 +4068,7 @@ const server = http.createServer(async (req, res) => {
 
             try {
                 const proxyReq = require(trProxyBase.startsWith('https:') ? 'https' : 'http').get(TRACEARR_URL, {
+                    ...outboundOptions(TRACEARR_URL),
                     headers: {
                         'Accept': 'application/json',
                         ...(storedCredential('Tracearr', 'key') && { 'Authorization': `Bearer ${storedCredential('Tracearr', 'key')}` })
@@ -4056,7 +4225,7 @@ const server = http.createServer(async (req, res) => {
             res.end(JSON.stringify({ status: 'offline', error: 'Only private/LAN hosts can be probed' }));
             return;
         }
-        const result = await checkPort(host, port);
+        const result = await checkPort(host.replace(/^\[|\]$/g, ''), port, 3000, { allowLoopback: true, onlyPrivate: true });
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(result));
     } else if (req.url.startsWith('/api/health/')) {
@@ -4081,17 +4250,18 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(404);
         res.end('Not found');
     }
-});
+}
 
 // Bind the port and start background samplers only when run directly
 // (`node server.js`). Requiring this module — e.g. from the smoke-test suite —
 // must have no side effects, so the server never binds during tests.
 if (require.main === module) {
-    server.listen(PORT, '0.0.0.0', () => {
+    dashboardSecretKey();
+    server.listen(PORT, BIND_HOST, () => {
         // Bound to 0.0.0.0 (all interfaces) — reachable via the mapped port and
         // any reverse proxy. Show the real external URL when PUBLIC_URL is set so
         // a container log never looks like it's stuck on localhost.
-        console.log(`🐉 Command Center listening on 0.0.0.0:${PORT}${PUBLIC_URL ? ` — ${PUBLIC_URL}` : ` — http://localhost:${PORT}/`}`);
+        console.log(`🐉 Command Center listening on ${BIND_HOST}:${PORT}${PUBLIC_URL ? ` — ${PUBLIC_URL}` : ` — http://localhost:${PORT}/`}`);
         // Print the access-relevant config so a glance at the logs answers "is
         // sign-in on, and how?" and "what will the session cookie look like?".
         const authMode = _envAuthTarget ? 'ON — env DASHBOARD_PASSWORD' : (storedAuthTarget() ? 'ON — password set in the UI' : 'OFF — no sign-in (open on the network)');
@@ -4124,4 +4294,4 @@ if (require.main === module) {
 
 // Pure/utility functions surfaced for the smoke-test suite (test/smoke.test.js).
 // Thanks to the require.main guard above, importing this module starts nothing.
-module.exports = { INTEGRATIONS, runIntegrationAction, igAuthFields, hashPassword, verifyPassword, igApplyTpl, securityHeaders, isSecretPlaceholder, SECRET_SENTINEL, escapeJsonForScript, ipZone, assertFetchTarget, sessionCookie, isSecureRequest, SECRET_FIELDS, signSession, hasSession, serviceProbeBase, isLoopbackUrl, isPrivateHostname, tlsRelaxedFor, describeNetErr, storedCredential, summarizeUnifi, unifiDeviceKind, summarizeUnifiDevice, ccIcon, CC_MANIFEST, CC_SW, CC_ICON_SVG };
+module.exports = { guardedLookup, outboundOptions, server, csrfAllowed, INTEGRATIONS, runIntegrationAction, igAuthFields, hashPassword, verifyPassword, igApplyTpl, securityHeaders, isSecretPlaceholder, SECRET_SENTINEL, escapeJsonForScript, ipZone, assertFetchTarget, sessionCookie, isSecureRequest, SECRET_FIELDS, signSession, hasSession, serviceProbeBase, isLoopbackUrl, isPrivateHostname, tlsRelaxedFor, describeNetErr, storedCredential, summarizeUnifi, unifiDeviceKind, summarizeUnifiDevice, ccIcon, CC_MANIFEST, CC_SW, CC_ICON_SVG };
