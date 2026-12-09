@@ -9,18 +9,22 @@ const { spawnSync } = require('node:child_process');
 
 async function main() {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-hybrid-'));
-    const keyPath = path.join(dir, 'key.pem'), certPath = path.join(dir, 'cert.pem');
+    const serverModule = process.argv[2] ? path.resolve(process.argv[2]) : path.join(__dirname, '..', 'server.js');
+    const fixtureDir = process.argv[3] ? path.resolve(process.argv[3]) : dir;
+    const keyPath = path.join(fixtureDir, 'key.pem'), certPath = path.join(fixtureDir, 'cert.pem');
     let peer;
     try {
-        const fixture = spawnSync(process.env.OPENSSL_BIN || 'openssl', [
-            'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
-            '-nodes', '-keyout', keyPath, '-out', certPath, '-days', '1',
-            '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1'
-        ], { stdio: 'ignore', timeout: 10000 });
-        if (fixture.status !== 0) throw new Error('Could not generate ephemeral TLS fixture. Set OPENSSL_BIN to an OpenSSL executable.');
+        if (fixtureDir === dir) {
+            const fixture = spawnSync(process.env.OPENSSL_BIN || 'openssl', [
+                'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
+                '-nodes', '-keyout', keyPath, '-out', certPath, '-days', '1',
+                '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1'
+            ], { stdio: 'ignore', timeout: 10000 });
+            if (fixture.status !== 0) throw new Error('Could not generate ephemeral TLS fixture. Set OPENSSL_BIN to an OpenSSL executable.');
+        }
         process.env.DATA_DIR = dir;
         for (const k of ['DASHBOARD_SECRET_KEY','DASHBOARD_SECRET_KEY_FILE','DASHBOARD_PASSWORD','DASHBOARD_PASSWORD_FILE','ALLOW_INSECURE_TLS','ALLOW_INSECURE_LAN_TLS']) delete process.env[k];
-        const { outboundOptions } = require('../server');
+        const { outboundOptions } = require(serverModule);
         const ca = fs.readFileSync(certPath);
         peer = https.createServer({
             key: fs.readFileSync(keyPath), cert: ca, minVersion: 'TLSv1.3', ecdhCurve: 'X25519MLKEM768'

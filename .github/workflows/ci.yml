@@ -86,3 +86,27 @@ jobs:
           curl --fail --silent --show-error http://127.0.0.1:8898/api/meta | jq -e '.version and .node and .openssl'
           curl --fail --silent --show-error http://127.0.0.1:8898/api/status | jq -e '.services | type == "array" and length > 0'
           docker exec cc node -e 'if (process.getuid() === 0) process.exit(1); console.log("UID " + process.getuid() + " / Node " + process.version + " / OpenSSL " + process.versions.openssl);'
+
+      - name: Verify hybrid TLS inside the built Docker image
+        shell: bash
+        run: |
+          umask 077
+          fixture_dir=$(mktemp -d)
+          trap 'rm -f -- "$fixture_dir/key.pem" "$fixture_dir/cert.pem"; rmdir -- "$fixture_dir"' EXIT
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+              -keyout "$fixture_dir/key.pem" -out "$fixture_dir/cert.pem" -days 1 \
+              -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 2>/dev/null
+          # Stream only the throwaway fixture into a private tmpfs. Do not install
+          # packages or copy the probe or fixture into the shipped image.
+          tar -C "$fixture_dir" -cf - key.pem cert.pem |
+            docker run --rm -i --network none --no-healthcheck --read-only \
+                --cap-drop ALL --security-opt no-new-privileges \
+                --tmpfs /tmp:rw,nosuid,nodev,uid=1000,gid=1000,mode=0700 \
+                --mount "type=bind,source=$GITHUB_WORKSPACE/scripts/verify-hybrid.cjs,target=/app/verify-hybrid.cjs,readonly" \
+                command-center:ci sh -eu -c '
+                test "$(id -u)" -ne 0
+                umask 077
+                mkdir /tmp/hybrid-fixture
+                tar -xof - -C /tmp/hybrid-fixture
+                exec node /app/verify-hybrid.cjs /app/server.js /tmp/hybrid-fixture
+              '
