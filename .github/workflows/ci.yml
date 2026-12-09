@@ -13,15 +13,24 @@ jobs:
   check:
     name: Syntax & smoke
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [22, 24]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 22
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          package-manager-cache: false
       - name: Syntax check the server
         run: node --check server.js
-      - name: Run smoke tests
+      - name: Run smoke and security tests
         run: node --test
+      - name: Verify local hybrid TLS on Node 24
+        if: matrix.node-version == 24
+        run: node scripts/verify-hybrid.cjs
       - name: Boot in demo mode and probe endpoints
         run: |
           DEMO=1 PORT=8899 node server.js &
@@ -39,13 +48,15 @@ jobs:
     name: No private data
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Guard against leaked private data
         run: |
           # Fail if any real-looking private IPs, keys or personal markers slip in.
           PATTERN='192\.168\.(50|4)\.|BEGIN (RSA|OPENSSH|EC) PRIVATE KEY|glsa_[A-Za-z0-9]{16}|xoxb-[0-9]'
-          if grep -rInE "$PATTERN" --include='*.js' --include='*.html' --include='*.md' --include='*.yml' .; then
-            echo "::error::Potential private data found — see matches above."
+          if grep -rIlE "$PATTERN" --include='*.js' --include='*.html' --include='*.md' --include='*.yml' .; then
+            echo "::error::Potential private data found in the listed files."
             exit 1
           fi
           echo "No private-data markers found."
@@ -54,15 +65,48 @@ jobs:
     name: Docker build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build image
         run: docker build -t command-center:ci .
-      - name: Run container health probe
+      - name: Verify non-root container startup and built-in health check
         run: |
-          docker run -d --name cc -e DEMO=1 -p 8898:8888 command-center:ci
+          trap 'docker rm -f cc >/dev/null 2>&1 || true' EXIT
+          docker run -d --name cc --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /app/data:uid=1000,gid=1000,mode=0700 --health-interval 2s -e DEMO=1 -p 127.0.0.1:8898:8888 command-center:ci
           for i in $(seq 1 30); do
-            curl -sf http://127.0.0.1:8898/api/meta >/dev/null && break
+            health=$(docker inspect --format '{{.State.Health.Status}}' cc)
+            [ "$health" = healthy ] && break
+            if [ "$health" = unhealthy ] || [ "$i" = 30 ]; then
+              echo "::error::Container did not become healthy"
+              exit 1
+            fi
             sleep 1
           done
-          curl -sf http://127.0.0.1:8898/api/status | head -c 120
-          docker rm -f cc
+          curl --fail --silent --show-error http://127.0.0.1:8898/api/meta | jq -e '.version and .node and .openssl'
+          curl --fail --silent --show-error http://127.0.0.1:8898/api/status | jq -e '.services | type == "array" and length > 0'
+          docker exec cc node -e 'if (process.getuid() === 0) process.exit(1); console.log("UID " + process.getuid() + " / Node " + process.version + " / OpenSSL " + process.versions.openssl);'
+
+      - name: Verify hybrid TLS inside the built Docker image
+        shell: bash
+        run: |
+          umask 077
+          fixture_dir=$(mktemp -d)
+          trap 'rm -f -- "$fixture_dir/key.pem" "$fixture_dir/cert.pem"; rmdir -- "$fixture_dir"' EXIT
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+              -keyout "$fixture_dir/key.pem" -out "$fixture_dir/cert.pem" -days 1 \
+              -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 2>/dev/null
+          # Stream only the throwaway fixture into a private tmpfs. Do not install
+          # packages or copy the probe or fixture into the shipped image.
+          tar -C "$fixture_dir" -cf - key.pem cert.pem |
+            docker run --rm -i --network none --no-healthcheck --read-only \
+                --cap-drop ALL --security-opt no-new-privileges \
+                --tmpfs /tmp:rw,nosuid,nodev,uid=1000,gid=1000,mode=0700 \
+                --mount "type=bind,source=$GITHUB_WORKSPACE/scripts/verify-hybrid.cjs,target=/app/verify-hybrid.cjs,readonly" \
+                command-center:ci sh -eu -c '
+                test "$(id -u)" -ne 0
+                umask 077
+                mkdir /tmp/hybrid-fixture
+                tar -xof - -C /tmp/hybrid-fixture
+                exec node /app/verify-hybrid.cjs /app/server.js /tmp/hybrid-fixture
+              '

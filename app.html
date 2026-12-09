@@ -488,7 +488,6 @@
 
     /* Design has no top bar on the dashboard — cards start flush at the top
        (desktop only; mobile keeps the bar so the hamburger menu stays). */
-    @media (min-width: 901px) { body[data-route="dashboard"] .topbar { display: none; } }
 
     /* ---- Dashboard top: hero + stat cards ----
        Shares the same 12-column track as the .dash grid below so card edges
@@ -2407,39 +2406,190 @@
 
     .ledger-head .svc-ico-img, .ledger-head .svc-ico { flex: 0 0 auto; border-radius: 5px; }
 
+
+    /* Operations shell. Uses the existing accent/appearance tokens and keeps compact views. */
+    .app { --cc-shell-bar: 64px; grid-template-columns: 64px minmax(0, 1fr); }
+    .rail { background: var(--s0); }
+    .topbar { height: var(--cc-shell-bar); min-height: var(--cc-shell-bar); padding-inline: 24px; background: var(--s0); }
+    .topbar-crumb { font-size: 17px; font-weight: 680; min-width: 0; }
+    .crumb-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .topbar .cmdk-hint, .topbar .ico-btn { min-height: 38px; color: var(--t2); }
+    .topbar .ico-btn { width: 38px; }
+    .topbar .verdict-pill { min-height: 34px; white-space: nowrap; }
+    .view { min-width: 0; }
+    .view-inner { padding-top: clamp(16px, 2.4vw, 34px); padding-inline: clamp(14px, 2.4vw, 36px); }
+    .lane, .instrument, .svc-tile, .ig-card, .st-grid, .dk-vitals, .set-body { border-radius: 14px; }
+    .lane-head, .lane__head { padding: 12px 15px; }
+    .lane-head .eyebrow, .lane__head .eyebrow { color: var(--t2); }
+    .hb-inner { min-width: 0; }
+    .home-board { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; }
+    .hb-block { min-width: 0; }
+    .ops-overview {
+        position: relative; isolation: isolate; overflow: hidden;
+        display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, .88fr); align-items: center;
+        gap: clamp(18px, 3vw, 52px); padding: clamp(22px, 3.6vw, 52px);
+        margin-bottom: 16px; border: 1px solid var(--hair-2); border-radius: 20px;
+        background: radial-gradient(ellipse at 90% 5%, color-mix(in srgb, var(--live) 14%, transparent), transparent 68%), var(--s0);
+    }
+    .ops-overview::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+        background-image: linear-gradient(var(--hair) 1px, transparent 1px), linear-gradient(90deg, var(--hair) 1px, transparent 1px);
+        background-size: 28px 28px; mask-image: linear-gradient(100deg, transparent 25%, #000); opacity: .55; }
+    .ops-intro { min-width: 0; }
+    .ops-kicker, .ops-snapshot-head, .ops-fresh { color: var(--t2); font: 600 11px/1.4 var(--mono); letter-spacing: .11em; }
+    .ops-kicker { display: flex; align-items: center; gap: 9px; }
+    .ops-kicker > span { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 4px var(--live-wash); }
+    .ops-overview h2 { color: var(--t1); font-size: clamp(30px, 3.3vw, 55px); font-weight: 720; line-height: 1.02; letter-spacing: -.054em; margin: 14px 0 10px; text-wrap: balance; }
+    .ops-overview p { margin: 0; color: var(--t2); font-size: 14px; max-width: 44ch; line-height: 1.55; }
+    .ops-commands { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 20px; }
+    .ops-commands a { border-radius: 8px; min-height: 42px; padding: 0 13px; display: inline-flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 660; text-decoration: none; }
+    .ops-primary { color: var(--t1); background: var(--live-wash); border: 1px solid color-mix(in srgb, var(--live) 52%, var(--hair)); }
+    .ops-secondary { color: var(--t2); background: var(--s0); border: 1px solid var(--hair-2); }
+    .ops-commands a:hover { color: var(--t1); border-color: var(--live); }
+    .ops-snapshot { min-width: 0; border: 1px solid var(--hair-2); border-radius: 14px; background: var(--s1); overflow: hidden; --signal: var(--t2); }
+    .ops-snapshot[data-signal="healthy"] { --signal: var(--ok); }
+    .ops-snapshot[data-signal="warning"] { --signal: var(--warn); }
+    .ops-snapshot[data-signal="critical"] { --signal: var(--crit); }
+    .ops-snapshot-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 13px 15px; border-bottom: 1px solid var(--hair); }
+    .ops-signal { display: inline-flex; align-items: center; gap: 6px; color: var(--t1); background: var(--s2); border: 1px solid var(--hair-2); padding: 4px 7px; border-radius: 99px; letter-spacing: 0; }
+    .ops-signal::before { content: ""; width: 7px; height: 7px; border-radius: 100%; background: var(--signal); }
+    .ops-snapshot dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 16px 15px; }
+    .ops-snapshot dl div + div { border-inline-start: 1px solid var(--hair-2); padding-inline-start: 10px; }
+    .ops-snapshot dt { font-size: 11px; color: var(--t2); line-height: 1.3; min-height: 2.6em; }
+    .ops-snapshot dd { margin: 4px 0 0; color: var(--t1); font: 620 clamp(18px, 2.1vw, 30px)/1.05 var(--mono); letter-spacing: -.05em; }
+    .ops-snapshot dd small { color: var(--t2); font-size: .55em; }
+    .ops-fresh { border-top: 1px solid var(--hair); padding: 10px 15px; text-transform: none; letter-spacing: 0; }
+    .cc-skip { position: fixed; inset: 10px auto auto 10px; z-index: 3000; transform: translateY(-180%); padding: 12px 16px; color: var(--t1); background: var(--s1); border-radius: 8px; }
+    .cc-skip:focus { transform: translateY(0); }
+    :where(a, button, input, select, textarea, [role="button"], .view):focus-visible { outline: 2px solid var(--live); outline-offset: 3px; }
+    .hb-move { display: flex; gap: 5px; position: absolute; z-index: 8; top: 5px; left: 5px; }
+    .hb-move button { width: 36px; height: 36px; border: 1px solid var(--hair-2); color: var(--t1); background: var(--s2); border-radius: 8px; }
+    .cmdk-row { min-height: 44px; }
+    .da-cov { color: var(--t2); }
+    .da-cov a { color: var(--t1); text-decoration: underline; text-underline-offset: 2px; }
+    .horizon__list { list-style: none; padding-inline-start: 0; }
+    button.attn-row { width: 100%; text-align: left; border: 0; background: transparent; font: inherit; cursor: pointer; }
+    .horizon__list > li + li { border-top: 1px solid var(--hair); }
+    button.attn-row:hover { background: var(--s1); }
+    @media (min-width: 1100px) {
+        .app { grid-template-columns: auto minmax(0, 1fr); }
+        .rail[data-collapsed="false"] { width: 202px; align-items: stretch; padding: 10px 10px 14px; }
+        .rail[data-collapsed="true"] { width: 64px; }
+        .rail[data-collapsed="false"] .rail-brand { justify-content: flex-start; gap: 7px; padding: 5px 2px 15px; }
+        .rail .rail-collapse { display: grid !important; width: 26px; height: 32px; padding: 0; flex: 0 0 26px; }
+        .rail[data-collapsed="true"] .rail-logo { display: none; }
+        .rail[data-collapsed="true"] .rail-collapse { margin-inline: auto; transform: rotate(180deg); }
+        .rail[data-collapsed="false"] .rail-wordmark { display: block !important; color: var(--t1); font-size: 13px; line-height: 1.35; white-space: nowrap; }
+        .rail-wordmark small { display: block; font: 600 8px/1.6 var(--mono); letter-spacing: .08em; color: var(--t2); }
+        .rail[data-collapsed="false"] .rail-item { width: 100%; justify-content: flex-start; padding: 0 10px; gap: 9px; color: var(--t2); }
+        .rail[data-collapsed="false"] .rail-item.active { color: var(--t1); }
+        .rail[data-collapsed="false"] .rail-item.active::before { left: 0; }
+        .rail[data-collapsed="false"] .rail-label { display: inline; text-align: left; flex: 1; }
+        .rail[data-collapsed="false"] .rail-roll { position: static; margin-left: auto; min-width: 6px; }
+        .rail[data-collapsed="false"] .rail-sect { display: block; text-align: left; width: 100%; padding: 10px 10px 3px; color: var(--t2); }
+        .rail[data-collapsed="false"] .rail-nav::before, .rail[data-collapsed="false"] .rail-foot::before { width: 100%; }
+    }
+    @media (min-width: 1920px) { .uw-rail { top: 64px; } }
+    @media (max-width: 880px) {
+        .app { grid-template-columns: minmax(0, 1fr); --cc-shell-bar: 58px; }
+        .topbar { padding-inline: 12px; gap: 8px; }
+        .topbar .crumb-sub, .topbar .conn-badge { display: none; }
+        .topbar .ico-btn, .topbar .cmdk-hint { min-height: 44px; min-width: 44px; justify-content: center; padding: 0; }
+        .topbar .cmdk-hint span, .topbar .cmdk-hint kbd { display: none; }
+        .botnav-item { min-height: 48px; }
+    }
+    @media (max-width: 667px) {
+        .ops-overview { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 18px; border-radius: 15px; }
+        .ops-overview h2 { font-size: clamp(29px, 7vw, 42px); }
+        .home-board { grid-template-columns: minmax(0, 1fr); }
+        .home-board .hb-block { grid-column: 1 / -1 !important; }
+        .pipe-body { grid-template-columns: minmax(0, 1fr); }
+        .pipe-work, .pipe-spine { min-width: 0; }
+        .dl-item { gap: 7px; }
+        .dl-prog { flex-basis: clamp(28px, 12vw, 60px); }
+        .dl-v { min-width: 0; }
+        .dl-route { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .triage-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 7px 10px; }
+        .triage-what { grid-column: 1; grid-row: 1; }
+        .triage-ev { grid-column: 1; grid-row: 2; overflow: hidden; }
+        .triage-age { grid-column: 2; grid-row: 2; color: var(--t2); }
+        .triage-fix { grid-column: 2; grid-row: 1; min-height: 36px; justify-content: center; }
+        .ops-snapshot dl { padding-block: 12px; }
+    }
+    @media (max-width: 380px) { .topbar .verdict-pill { display: none; } }
+
+    @media (max-width: 667px) {
+        body[data-route="dashboard"] .topbar .verdict-pill, body[data-route="dashboard"] .topbar .wx-top { display: none; }
+        .mobile-home { padding-top: 1px; }
+        .mobile-ops { display: grid; gap: 14px; }
+        .mobile-status, .mobile-attention, .mobile-host, .mobile-drill { border: 1px solid var(--hair-2); border-radius: 13px; background: var(--s0); }
+        .mobile-status { padding: 15px; --signal: var(--t2); }
+        .mobile-status[data-signal="critical"] { --signal: var(--crit); }
+        .mobile-status[data-signal="warning"] { --signal: var(--warn); }
+        .mobile-status[data-signal="healthy"] { --signal: var(--ok); }
+        .mobile-status-head { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+        .mobile-kicker { font: 600 11px/1.4 var(--mono); letter-spacing: .10em; color: var(--t2); }
+        .mobile-signal { font-size: 12px; font-weight: 680; color: var(--t1); display: inline-flex; align-items: center; gap: 6px; }
+        .mobile-signal::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--signal); }
+        .mobile-ops dl { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); margin: 13px 0 9px; }
+        .mobile-ops dl div + div { border-inline-start: 1px solid var(--hair-2); padding-inline-start: 12px; }
+        .mobile-ops dt, .mobile-fresh { color: var(--t2); font-size: 12px; }
+        .mobile-ops dd { color: var(--t1); font: 650 25px/1.1 var(--mono); margin: 3px 0 0; letter-spacing: -.05em; }
+        .mobile-ops dd small { color: var(--t2); font-size: 14px; }
+        .mobile-attention, .mobile-host { padding: 13px 15px 9px; }
+        .mobile-attention h2, .mobile-host h2 { color: var(--t1); font-size: 15px; font-weight: 700; margin: 0; }
+        .mobile-attention p { color: var(--t2); font-size: 13px; margin: 9px 0 2px; }
+        .mobile-issues { list-style: none; display: grid; gap: 0; padding: 0; margin: 5px 0 0; }
+        .mobile-issues li { display: grid; grid-template-columns: minmax(58px, auto) minmax(0, 1fr); align-items: start; gap: 9px; padding: 8px 0; }
+        .mobile-issues li + li { border-top: 1px solid var(--hair); }
+        .mobile-level { width: fit-content; font-size: 10px; font-weight: 700; color: var(--t1); border: 1px solid var(--hair-2); border-radius: 5px; padding: 2px 5px; background: var(--s1); }
+        .mobile-level.critical { border-color: var(--crit); } .mobile-level.warning { border-color: var(--warn); }
+        .mobile-detail { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; overflow-wrap: anywhere; }
+        .mobile-detail strong { color: var(--t1); font-size: 13px; }
+        .mobile-detail span { color: var(--t2); font-size: 12px; }
+        .mobile-action a, .mobile-action button, .mobile-host a { min-height: 36px; display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: var(--t1); font-size: 13px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+        .mobile-host > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        .mobile-host dl { margin-top: 2px; }
+        .mobile-host dd { font-size: 20px; }
+        .mobile-drill { margin-top: 14px; }
+        .mobile-drill summary { cursor: pointer; padding: 12px 15px; color: var(--t1); font-size: 14px; font-weight: 670; }
+        .mobile-drill summary small { display: block; color: var(--t2); font-size: 12px; font-weight: 400; margin: 3px 0 0 15px; }
+        .mobile-drill-body { padding: 0 10px 10px; }
+        .mobile-drill[open] > summary { border-bottom: 1px solid var(--hair); margin-bottom: 10px; }
+    }
 </style>
 </head>
 <body>
+<a class="cc-skip" href="#view" onclick="event.preventDefault();document.getElementById('view').focus()">Skip to content</a>
 <div class="app" id="app">
     <aside class="rail" id="rail" data-collapsed="false">
         <div class="rail-brand">
             <div class="rail-logo" title="Command Center"><svg viewBox="0 0 120 120" fill="none"><circle cx="60" cy="60" r="46" stroke="currentColor" stroke-opacity="0.4" stroke-width="4" stroke-dasharray="38 22"/><g stroke="#2DD4BF" stroke-width="6" stroke-linecap="round"><path d="M60 1 V13"/><path d="M119 60 H107"/><path d="M60 119 V107"/><path d="M1 60 H13"/></g><g stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"><path d="M57 42 L41 51 L41 69 L57 78"/><path d="M63 42 L79 51 L79 69 L63 78"/></g><circle cx="60" cy="60" r="6.5" fill="#2DD4BF"/></svg></div>
-            <span class="rail-wordmark">Command Center</span>
-            <button class="rail-collapse" id="railCollapse" onclick="toggleRail()" title="Collapse (Ctrl/Cmd-\)" aria-label="Collapse sidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
+            <span class="rail-wordmark">Command Center<small>OPERATIONS CONSOLE</small></span>
+            <button class="rail-collapse" id="railCollapse" onclick="toggleRail()" title="Collapse (Ctrl/Cmd-\)" aria-label="Toggle sidebar" aria-controls="rail"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
         </div>
-        <nav id="nav" class="rail-nav"></nav>
+        <nav id="nav" class="rail-nav" aria-label="Workspace"></nav>
         <div class="rail-foot" id="railFoot"></div>
     </aside>
     <header class="topbar">
-        <div class="topbar-crumb" id="topbarCrumb" role="heading" aria-level="1">Home</div>
+        <div class="topbar-crumb" id="topbarCrumb" role="heading" aria-level="1">Overview</div>
         <button class="verdict-pill" id="verdictPill" onclick="location.hash='#/alerts'" title="System status"><span class="vdot"></span><span id="verdictText">Checking…</span></button>
         <div class="topbar-right">
             <button class="wx-chip wx-top" id="wxTop" onclick="wxOpen(event)" aria-label="Weather" title="Weather"></button>
-            <span class="conn-badge" id="connBadge" role="status" aria-live="polite" hidden><span class="conn-dot"></span><span id="connTxt"></span></span>
-            <button class="cmdk-hint" onclick="openPalette()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span>Search</span><kbd>⌘K</kbd></button>
+            <span class="conn-badge" id="connBadge" role="status" hidden><span class="conn-dot"></span><span id="connTxt"></span></span>
+            <button class="cmdk-hint" aria-label="Search Command Center" onclick="openPalette()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span>Search</span><kbd id="searchShortcut">Ctrl K</kbd></button>
             <button class="ico-btn" id="topRefresh" onclick="this.querySelector('svg').classList.remove('spin');void this.offsetWidth;this.querySelector('svg').classList.add('spin');manualRefresh()" title="Refresh now" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg></button>
         </div>
     </header>
     <div class="wx-pop" id="wxPop" role="dialog" aria-label="Weather detail" hidden></div>
-    <main class="view" id="view"></main>
+    <main class="view" id="view" tabindex="-1"></main>
     <nav class="botnav" id="botnav" aria-label="Primary"></nav>
     <div class="botsheet-back" id="botsheetBack" onclick="closeMore()"></div>
     <div class="drawer-scrim" id="drawerScrim" onclick="closeDrawer()"></div>
-    <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Detail"></aside>
+    <aside class="drawer" id="drawer" inert role="dialog" aria-modal="true" aria-label="Detail"></aside>
     <aside class="uw-rail" id="uwRail" aria-label="Live context"></aside>
     <div class="onboard" id="onboard" role="dialog" aria-modal="true" aria-label="Set up Command Center" hidden></div>
     <div class="onboard" id="login" role="dialog" aria-modal="true" aria-label="Sign in" hidden></div>
-    <nav class="botsheet" id="botsheet" aria-label="More pages"></nav>
+    <nav class="botsheet" id="botsheet" inert aria-label="More pages"></nav>
 </div>
 <script>
 /* ============================================================== *
@@ -2734,14 +2884,14 @@ function showLogin(msg) {
     document.body.classList.add('onboarding'); el.hidden = false;
     el.innerHTML = `<div class="ob-shell"><div class="ob-card">
         <div class="ob-hero"><div class="ob-logo">${ccMark()}</div><h1 class="ob-title">${esc((Store.settings && Store.settings.appName) || 'Command Center')}</h1><p class="ob-lead">This dashboard is protected. Enter your password to continue.</p></div>
-        <form onsubmit="doLogin(event)"><div class="ob-field" style="margin-top:14px"><input class="set-input" id="loginPw" type="password" autocomplete="current-password" placeholder="Password" autofocus></div>
+        <form onsubmit="doLogin(event)"><div class="ob-field" style="margin-top:14px"><input class="set-input" id="loginPw" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" autofocus></div>
         <div class="ob-msg ${msg ? 'bad' : ''}" id="loginMsg">${esc(msg || '')}</div>
         <button class="tbtn ob-primary" type="submit" style="width:100%;min-height:44px;justify-content:center">Unlock</button></form></div></div>`;
     const i = document.getElementById('loginPw'); if (i) setTimeout(() => i.focus(), 60);
 }
 window.doLogin = async function (ev) {
     ev.preventDefault();
-    const pw = gv('loginPw');
+    const pw = document.getElementById('loginPw')?.value || '';
     try {
         const r = await jpost('/api/login', { password: pw });
         if (r.ok) { location.reload(); }
@@ -2964,7 +3114,7 @@ function isDrawerOpen() { const d = document.getElementById('drawer'); return !!
 // provider (an expanded Settings row). Those states own the DOM until the user is
 // done; the next tick catches up. This is what stops the config panel / catalog
 // from collapsing out from under you a few seconds after you open it.
-function uiInteracting() { return isEditingView() || _dragKey || isDrawerOpen() || (route === 'settings' && !!igExpanded); }
+function uiInteracting() { return Palette.open || _moreOpen || !!document.activeElement?.closest('#view button, #view a, #view summary, #nav, #botnav') || isEditingView() || _dragKey || isDrawerOpen() || (route === 'settings' && !!igExpanded); }
 async function refreshIntegrations() { try { Store.integrations = await jget('/api/integrations'); } catch (e) {} }
 function enabledIntegrations() { return (Store.integrations || []).filter(d => d.enabled); }
 async function refreshWidget(id) { try { Store.widgets[id] = await jpost('/api/widget', { type: id }); } catch (e) { Store.widgets[id] = { ok: false, error: e.message }; } }
@@ -2976,7 +3126,7 @@ async function refreshCore() {
     // Services + the health verdict come from /api/status (fast) — paint them first,
     // don't block the meaningful content on the slow Node Exporter /metrics fetch.
     await refreshStatus();
-    if (Store.lastUpdate && !isEditingView() && !_dragKey) { _verdict = null; render(); updateFoot(); }
+    if (Store.lastUpdate && !uiInteracting()) { _verdict = null; render(); updateFoot(); }
     await Promise.all([refreshHost(), refreshUnifi(), refreshWeather()]);   // KPIs (CPU/RAM), WAN, weather chip — fill in after
 }
 async function refreshRoute(r) {
@@ -2998,14 +3148,16 @@ async function refreshRoute(r) {
     if (r === 'settings') jobs.push(refreshMeta());
     if (jobs.length) await Promise.all(jobs);
 }
-async function refreshAll() {
+let fullRefresh;
+function refreshAll() { return fullRefresh ||= runFullRefresh().finally(() => { fullRefresh = null; }); }
+async function runFullRefresh() {
     _verdict = null;
     await refreshCore();
-    if (!isEditingView() && !_dragKey) { render(); updateFoot(); }   // paint verdict + services + CPU/RAM/Net as soon as core lands
+    if (!uiInteracting()) { render(); updateFoot(); }   // paint verdict + services + CPU/RAM/Net as soon as core lands
     await refreshRoute();
     _verdict = null;
     pushHistory();
-    if (!isEditingView() && !_dragKey) render();
+    if (!uiInteracting()) render();
     updateFoot();
 }
 /* ═══ Live — SSE realtime. The server pushes status (10s) / host (15s) / media (5s)
@@ -3020,7 +3172,7 @@ const Live = {
     /* is this channel being fed by SSE recently enough to skip a client-side fetch? */
     fresh(ch, ms) { return this.connected && (Date.now() - (this.lastEvent[ch] || 0)) < ms; },
     start() {
-        if (!window.EventSource) return;   // no support → the 20s full poll keeps working
+        if (this.es || !window.EventSource) return;   // no support → the 20s full poll keeps working
         let es; try { es = new EventSource('/api/stream'); } catch (e) { return; }
         this.es = es;
         ['status', 'host', 'media'].forEach(ch => es.addEventListener(ch, e => {
@@ -3072,7 +3224,7 @@ async function refreshOnNav() {
     _verdict = null;
     await refreshRoute();
     pushHistory();
-    if (!isEditingView() && !_dragKey) render();
+    if (!uiInteracting()) render();
     updateFoot();
 }
 async function manualRefresh() {
@@ -3294,16 +3446,16 @@ function renderNav() {
         let html = '', lastSect = '';
         active.forEach(n => {
             if (n.section && n.section !== lastSect) { html += `<div class="rail-sect">${esc(n.section)}</div>`; lastSect = n.section; }
-            html += `<a class="rail-item ${navActive(n) ? 'active' : ''}" href="#/${n.id}" title="${esc(n.label)}"><span class="ico">${navSvg(n.icon)}</span><span class="rail-label">${esc(n.label)}</span>${railRoll(n.id)}</a>`;
+            html += `<a class="rail-item ${navActive(n) ? 'active' : ''}" href="#/${n.id}"${navActive(n) ? ' aria-current="page"' : ''} title="${esc(n.label)}"><span class="ico">${navSvg(n.icon)}</span><span class="rail-label">${esc(n.label)}</span>${railRoll(n.id)}</a>`;
         });
         if (hidden.length) {
             html += `<button class="rail-item rail-more" onclick="toggleRailMore()" title="Show pages you haven't set up yet"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span><span class="rail-label">More</span><span class="rail-more-caret">${_railMore ? '▾' : '▸'}</span></button>`;
-            if (_railMore) hidden.forEach(n => { html += `<a class="rail-item rail-dim ${navActive(n) ? 'active' : ''}" href="#/${n.id}" title="${esc(n.label)} — not set up yet"><span class="ico">${navSvg(n.icon)}</span><span class="rail-label">${esc(n.label)}</span></a>`; });
+            if (_railMore) hidden.forEach(n => { html += `<a class="rail-item rail-dim ${navActive(n) ? 'active' : ''}" href="#/${n.id}"${navActive(n) ? ' aria-current="page"' : ''} title="${esc(n.label)} — not set up yet"><span class="ico">${navSvg(n.icon)}</span><span class="rail-label">${esc(n.label)}</span></a>`; });
         }
         nav.innerHTML = html;
     }
     const foot = document.getElementById('railFoot');
-    if (foot) foot.innerHTML = NAV_FOOT.map(n => `<a class="rail-item sep ${n.id === route ? 'active' : ''}" href="#/${n.id}" title="${esc(n.label)}"><span class="ico">${navSvg(n.icon)}</span><span class="rail-label">${esc(n.label)}</span></a>`).join('');
+    if (foot) foot.innerHTML = NAV_FOOT.map(n => `<a class="rail-item sep ${n.id === route ? 'active' : ''}" href="#/${n.id}"${navActive(n) ? ' aria-current="page"' : ''} title="${esc(n.label)}"><span class="ico">${navSvg(n.icon)}</span><span class="rail-label">${esc(n.label)}</span></a>`).join('');
     renderBotNav();
 }
 /* derived storage pool usage (compact; mirrors PAGES.storage) */
@@ -3364,8 +3516,8 @@ function renderTopbar() {
     const crumb = document.getElementById('topbarCrumb'); if (crumb) { const n = NAV.concat(NAV_FOOT).find(navActive) || NAV[0]; const secLbl = route === 'settings' ? ((SET_SECTIONS.find(x => x.id === _setDest) || {}).label || '') : ''; const sub = secLbl || CRUMB_SUB[navActive({ id: 'containers' }) ? 'containers' : route] || ''; crumb.innerHTML = esc(n.label) + (sub ? `<span class="crumb-sub">${esc(sub)}</span>` : ''); }
     const ap = document.getElementById('accentPick');
     if (ap) {
-        if (!ap.dataset.init) { ap.dataset.init = '1'; ap.innerHTML = Object.keys(THEMES).map(id => `<button class="accent-dot" data-acc="${id}" title="${THEMES[id].name} accent" style="background:${THEMES[id].accent};color:${THEMES[id].accent}" onclick="setTheme('${id}')"></button>`).join(''); }
-        const cur = currentTheme(); ap.querySelectorAll('.accent-dot').forEach(d => d.classList.toggle('on', d.dataset.acc === cur));
+        if (!ap.dataset.init) { ap.dataset.init = '1'; ap.innerHTML = Object.keys(THEMES).map(id => `<button class="accent-dot" data-acc="${id}" aria-label="${THEMES[id].name} accent" title="${THEMES[id].name} accent" style="background:${THEMES[id].accent};color:${THEMES[id].accent}" onclick="setTheme('${id}')"></button>`).join(''); }
+        const cur = currentTheme(); ap.querySelectorAll('.accent-dot').forEach(d => { d.classList.toggle('on', d.dataset.acc === cur); d.setAttribute('aria-pressed', String(d.dataset.acc === cur)); });
     }
     renderWxChip();
     renderConnBadge();
@@ -3478,19 +3630,37 @@ function renderDock() {
 const BOTTOM_TABS = ['dashboard', 'media', 'applications', 'networking'];
 function shortLabel(n) { return ({ applications: 'Apps', observability: 'Observe', networking: 'Network' })[n.id] || n.label; }
 function navSvg(icon) { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon] || ''}</svg>`; }
+let _moreOpen = false, moreOpener = null;
 function renderBotNav() {
     const bn = document.getElementById('botnav'); if (!bn) return;
     const prim = BOTTOM_TABS.map(id => NAV.find(n => n.id === id)).filter(Boolean);   // tab order = BOTTOM_TABS order
     const more = NAV.filter(n => !BOTTOM_TABS.includes(n.id)).concat(NAV_FOOT);
     const moreActive = more.some(n => n.id === route);
-    bn.innerHTML = prim.map(n => `<a class="botnav-item ${n.id === route ? 'active' : ''}" href="#/${n.id}">${navSvg(n.icon)}<span>${esc(shortLabel(n))}</span></a>`).join('')
-        + `<button class="botnav-item ${moreActive ? 'active' : ''}" onclick="openMore()" aria-label="More pages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg><span>More</span></button>`;
+    bn.innerHTML = prim.map(n => `<a class="botnav-item ${n.id === route ? 'active' : ''}" href="#/${n.id}"${navActive(n) ? ' aria-current="page"' : ''}>${navSvg(n.icon)}<span>${esc(shortLabel(n))}</span></a>`).join('')
+        + `<button class="botnav-item ${moreActive ? 'active' : ''}" onclick="openMore()" aria-label="More pages" aria-controls="botsheet" aria-expanded="${_moreOpen}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg><span>More</span></button>`;
     const sheet = document.getElementById('botsheet');
     if (sheet) sheet.innerHTML = `<div class="botsheet-grip"></div><div class="botsheet-title">All pages</div>`
-        + more.map(n => `<a class="botsheet-row ${n.id === route ? 'active' : ''}" href="#/${n.id}" onclick="closeMore()">${navSvg(n.icon)}<span>${esc(n.label)}</span><span class="botsheet-sub">${esc(CRUMB_SUB[n.id] || '')}</span></a>`).join('');
+        + more.map(n => `<a class="botsheet-row ${n.id === route ? 'active' : ''}" href="#/${n.id}"${navActive(n) ? ' aria-current="page"' : ''} onclick="closeMore()">${navSvg(n.icon)}<span>${esc(n.label)}</span><span class="botsheet-sub">${esc(CRUMB_SUB[n.id] || '')}</span></a>`).join('');
 }
-window.openMore = function () { document.getElementById('botsheet').classList.add('open'); document.getElementById('botsheetBack').classList.add('open'); };
-window.closeMore = function () { const s = document.getElementById('botsheet'); if (s) s.classList.remove('open'); const b = document.getElementById('botsheetBack'); if (b) b.classList.remove('open'); };
+window.openMore = function () {
+    if (_moreOpen) return;
+    _moreOpen = true; moreOpener = document.activeElement;
+    const sheet = document.getElementById('botsheet');
+    moreOpener?.setAttribute('aria-expanded', 'true');
+    sheet.inert = false; sheet.classList.add('open');
+    document.getElementById('botsheetBack').classList.add('open');
+    sheet.querySelector('a')?.focus();
+};
+window.closeMore = function () {
+    if (!_moreOpen) return;
+    _moreOpen = false;
+    const sheet = document.getElementById('botsheet');
+    sheet.classList.remove('open'); sheet.inert = true;
+    document.getElementById('botsheetBack').classList.remove('open');
+    moreOpener?.setAttribute('aria-expanded', 'false');
+    moreOpener?.focus(); moreOpener = null;
+};
+document.addEventListener('keydown', e => { if (_moreOpen && e.key === 'Escape') { e.preventDefault(); closeMore(); } });
 function updateFoot() { trackTransitions(); renderTopbar(); renderDock(); renderUwRail(); }
 
 /* ---------- render dispatch ---------- */
@@ -3746,8 +3916,8 @@ function igTile(def, span) {
 }
 function customTiles() { return (Store.settings && Array.isArray(Store.settings.customTiles)) ? Store.settings.customTiles : []; }
 function renderCustomTile(t, span) {
-    if (t.type === 'bookmark') return `<a class="card ig-card ct-link" href="${esc(t.url)}" target="_blank" rel="noopener"><div class="ig-head">${iconImg(t.title, 24)}<span class="ig-title">${esc(t.title)}</span><span class="svc-open">Open ↗</span></div><div class="ct-url">${esc(t.url)}</div></a>`;
-    if (t.type === 'iframe') return `<div class="card ig-card ct-frame"><div class="ig-head"><span class="ig-title">${esc(t.title)}</span><a class="svc-open" href="${esc(t.url)}" target="_blank" rel="noopener">↗</a></div><iframe class="ct-iframe" src="${esc(t.url)}" style="height:${Number(t.height) || 220}px" loading="lazy" referrerpolicy="no-referrer"></iframe></div>`;
+    if (t.type === 'bookmark') return `<a class="card ig-card ct-link" href="${esc(webHref(t.url))}" target="_blank" rel="noopener"><div class="ig-head">${iconImg(t.title, 24)}<span class="ig-title">${esc(t.title)}</span><span class="svc-open">Open ↗</span></div><div class="ct-url">${esc(t.url)}</div></a>`;
+    if (t.type === 'iframe') return `<div class="card ig-card ct-frame"><div class="ig-head"><span class="ig-title">${esc(t.title)}</span><a class="svc-open" href="${esc(webHref(t.url))}" target="_blank" rel="noopener">↗</a></div><iframe class="ct-iframe" title="${esc(t.title || 'Embedded service')}" sandbox="allow-scripts allow-forms allow-popups" src="${esc(webHref(t.url) || 'about:blank')}" style="height:${Number(t.height) || 220}px" loading="lazy" referrerpolicy="no-referrer"></iframe></div>`;
     const data = Store.widgets['ct_' + t.id];
     return `<div class="card ig-card"><div class="ig-head">${iconImg(t.title, 24)}<span class="ig-title">${esc(t.title)}</span><span class="dot ${!data ? 'idle' : data.ok === false ? 'bad' : 'good'}"></span></div><div class="ig-body">${renderWidget({}, data, span)}</div></div>`;
 }
@@ -3801,14 +3971,66 @@ function memPressureInfo(h) {
         : 'Healthy — plenty available';
     return { availPct: effPct, state, verdict, arc, effAvail, apps: h.memUsed != null ? Math.max(0, h.memUsed - arc) : null };
 }
+function operationsHeader(v) {
+    const svcs = Store.services || [];
+    const state = ({ offline: 'Reconnecting', critical: 'Action needed', warning: 'Review advised', healthy: 'Operational', welcome: 'Not connected' })[v.state];
+    const fresh = Store.lastUpdate ? 'Last update ' + fmtAgo(Store.lastUpdate) : 'Awaiting first check';
+    const coverage = enabledIntegrations().length;
+    return `<section class="ops-overview" aria-labelledby="opsTitle">
+        <div class="ops-intro">
+            <div class="ops-kicker"><span aria-hidden="true"></span> HOMELAB OPERATIONS</div>
+            <h2 id="opsTitle">Operations overview</h2>
+            <p>Service health, infrastructure metrics and active alerts in one place.</p>
+            <div class="ops-commands"><a class="ops-primary" href="#/alerts">Review alerts <span aria-hidden="true">↗</span></a><a class="ops-secondary" href="#/settings">Manage providers</a></div>
+        </div>
+        <div class="ops-snapshot" data-signal="${v.state}">
+            <div class="ops-snapshot-head"><span>FLEET STATUS</span><span class="ops-signal">${esc(state)}</span></div>
+            <dl><div><dt>Services up</dt><dd>${svcs.length ? onlineServices().length + '<small> / ' + svcs.length + '</small>' : '—'}</dd></div><div><dt>Critical alerts</dt><dd>${v.state === 'welcome' ? '—' : v.crit}</dd></div><div><dt>Providers enabled</dt><dd>${coverage}</dd></div></dl>
+            <div class="ops-fresh">${esc(fresh)}</div>
+        </div>
+    </section>`;
+}
+let mobileDetailsOpen = false;
+function mobileOps(v) {
+    const services = Store.services || [], host = Store.host || {};
+    const state = ({ offline: 'Reconnecting', critical: 'Action needed', warning: 'Review advised', healthy: 'Operational', welcome: 'Not connected' })[v.state];
+    const alerts = v.state === 'offline' ? '—' : String(v.count);
+    const canShowHost = !host.error && (Number.isFinite(host.cpuPct) || Number.isFinite(host.memPct));
+    const metric = n => Number.isFinite(n) ? Math.round(n) + '%' : '—';
+    const issues = v.items.slice(0, 3);
+    const title = v.state === 'offline' ? 'Live data interrupted' : issues.length ? 'Needs attention' : v.state === 'welcome' ? 'Getting started' : 'No active alerts';
+    const lines = v.state === 'offline' ? '<p>These readings may be stale. Try refreshing.</p>' : issues.length
+        ? `<ul class="mobile-issues">${issues.map(it => `<li><span class="mobile-level ${it.state}">${it.state === 'critical' ? 'Critical' : 'Warning'}</span><span class="mobile-detail"><strong>${esc(it.name)}</strong><span>${esc(it.reason)}</span></span></li>`).join('')}</ul>`
+        : v.state === 'welcome' ? '<p>Connect a provider to start tracking your homelab.</p>' : '<p>No monitored services need attention right now.</p>';
+    const action = v.state === 'welcome' ? '<a href="#/settings">Set up providers <span aria-hidden="true">↗</span></a>'
+        : v.state === 'offline' ? '<button type="button" onclick="manualRefresh()">Retry refresh</button>'
+        : '<a href="#/alerts">View alerts <span aria-hidden="true">↗</span></a>';
+    return `<section class="mobile-ops" aria-label="Phone overview">
+      <div class="mobile-status" data-signal="${v.state}">
+        <div class="mobile-status-head"><span class="mobile-kicker">FLEET STATUS</span><span class="mobile-signal">${esc(state)}</span></div>
+        <dl><div><dt>Services up</dt><dd>${services.length ? onlineServices().length + '<small> / ' + services.length + '</small>' : '—'}</dd></div>
+        <div><dt>Active alerts</dt><dd>${v.state === 'welcome' ? '—' : alerts}</dd></div></dl>
+        <span class="mobile-fresh">${Store.lastUpdate ? 'Last update ' + esc(fmtAgo(Store.lastUpdate)) : 'Awaiting first check'}</span>
+      </div>
+      <section class="mobile-attention"><h2>${title}</h2>${lines}<div class="mobile-action">${action}</div></section>
+      ${canShowHost ? `<section class="mobile-host" aria-labelledby="mobileHostTitle"><div><h2 id="mobileHostTitle">Host vitals</h2><a href="#/compute">Compute <span aria-hidden="true">↗</span></a></div>
+      <dl><div><dt>CPU</dt><dd>${metric(host.cpuPct)}</dd></div><div><dt>Memory</dt><dd>${metric(host.memPct)}</dd></div></dl></section>` : ''}
+    </section>`;
+}
 PAGES.dashboard = function () {
     const v = computeVerdict();
-    if (v.state === 'welcome') return homeWelcome();
-    return `<div class="home-view">
-        ${homeWeather()}
-        ${renderHomeBoard(v)}
-        ${homeFoot()}
-    </div>`;
+    const welcome = v.state === 'welcome';
+    const details = welcome ? homeWelcome() : homeWeather() + renderHomeBoard(v) + homeFoot();
+    // Render the state once. Only the phone wraps existing widgets in a
+    // disclosure so configuration, IDs, and desktop layouts stay shared.
+    if (matchMedia('(max-width: 667px)').matches) {
+        return `<div class="home-view mobile-home">${mobileOps(v)}${welcome ? '' :
+          `<details class="mobile-drill" ${mobileDetailsOpen || _editLayout ? 'open' : ''} ontoggle="if(this.isConnected)mobileDetailsOpen=this.open">
+             <summary><span>Detailed dashboard<small>Charts, widgets and custom layout</small></span></summary>
+             <div class="mobile-drill-body">${details}</div>
+           </details>`}</div>`;
+    }
+    return `<div class="home-view">${operationsHeader(v)}${details}</div>`;
 };
 /* — Band 1: seven glanceable vitals. Every tile answers one deck question and
    clicks through to the page that owns it. — */
@@ -3866,7 +4088,7 @@ function stepIndex(w) { let bi = 0, bd = 1e9; SIZE_STEPS.forEach((s, i) => { con
 function snapStep(w) { return SIZE_STEPS[stepIndex(Math.max(1, Math.min(12, Number(w) || 3)))]; }
 function sizeStepper(id, w) {
     const i = stepIndex(w);
-    return `<span class="hb-size" title="Tile size — content adapts to fit"><button class="hb-step" ${i <= 0 ? 'disabled' : ''} onclick="stepBlock('${esc(id)}',-1)" aria-label="Smaller">−</button><b>${SIZE_LABEL[SIZE_STEPS[i]]}</b><button class="hb-step" ${i >= SIZE_STEPS.length - 1 ? 'disabled' : ''} onclick="stepBlock('${esc(id)}',1)" aria-label="Bigger">＋</button></span>`;
+    return `<span class="hb-size" title="Tile size — content adapts to fit"><button class="hb-step" ${i <= 0 ? 'disabled' : ''} onclick="stepBlock('${jsPart(id)}',-1)" aria-label="Smaller">−</button><b>${SIZE_LABEL[SIZE_STEPS[i]]}</b><button class="hb-step" ${i >= SIZE_STEPS.length - 1 ? 'disabled' : ''} onclick="stepBlock('${jsPart(id)}',1)" aria-label="Bigger">＋</button></span>`;
 }
 window.stepBlock = function (id, dir) {
     const el = document.querySelector('.hb-block[data-block="' + String(id).replace(/"/g, '\\"') + '"]');
@@ -3896,6 +4118,18 @@ function homeBlockDefs(v) {
     if (!orderedTiles().length) { let disc = []; try { disc = discoverIntegrations() || []; } catch (e) {} if (disc.length) raw.push({ id: 'discover', label: 'Discover', w: 12, html: `<div class="ig-discover ig-discover-dash"><span class="ig-disc-ico">✨</span><div class="ig-disc-body"><b>${disc.length} service${disc.length === 1 ? '' : 's'} ready to add as live tiles</b> — click to connect: ${disc.slice(0, 12).map(d => `<button class="ig-disc-chip" onclick="igGoSetup('${d.id}')">${esc(d.title)}</button>`).join(' ')}</div></div>` }); }
     return raw.filter(d => typeof d.html === 'function' || (d.html && String(d.html).trim()));
 }
+function moveHomeBlock(id, offset) {
+    const board = document.getElementById('homeBoard');
+    const order = [...board.querySelectorAll('[data-block]')].map(el => el.dataset.block);
+    const from = order.indexOf(id), to = from + offset;
+    if (from < 0 || to < 0 || to >= order.length) return;
+    [order[from], order[to]] = [order[to], order[from]];
+    const cfg = boardCfg();
+    cfg.order = order.concat(cfg.order.filter(k => !order.includes(k)));
+    commitBoard(cfg);
+    render();
+    document.querySelector(`[data-block="${CSS.escape(id)}"] .hb-move [data-direction="${offset}"]`)?.focus();
+}
 function renderHomeBoard(v) {
     const defs = homeBlockDefs(v);
     const cfg = boardCfg();
@@ -3908,10 +4142,10 @@ function renderHomeBoard(v) {
     const block = d => {
         const w = wof(d);
         const inner = typeof d.html === 'function' ? d.html(w) : d.html;
-        return `<div class="hb-block" data-block="${esc(d.id)}" data-w="${w}" style="grid-column:span ${w}"><div class="hb-inner">${inner}</div>${ed ? `<button class="hb-hide" title="Hide" aria-label="Hide block" onclick="hideBlock('${esc(d.id)}')">✕</button>${sizeStepper(d.id, w)}` : ''}</div>`;
+        return `<div class="hb-block" data-block="${esc(d.id)}" data-w="${w}" style="grid-column:span ${w}"><div class="hb-inner">${inner}</div>${ed ? `<button class="hb-hide" title="Hide" aria-label="Hide block" onclick="hideBlock('${jsPart(d.id)}')">✕</button>${sizeStepper(d.id, w)}<div class="hb-move"><button data-direction="-1" onclick="moveHomeBlock(${esc(jstr(d.id))}, -1)" aria-label="Move ${esc(d.label)} earlier">↑</button><button data-direction="1" onclick="moveHomeBlock(${esc(jstr(d.id))}, 1)" aria-label="Move ${esc(d.label)} later">↓</button></div>` : ''}</div>`;
     };
     const bar = `<div class="dash-edit-bar"><button class="tbtn dash-edit ${ed ? 'on' : ''}" onclick="toggleEditLayout()">${ed ? '✓ Done' : '⤢ Customize home'}</button>${ed ? '<span class="dash-edit-hint">Drag any block to move it · − / ＋ resizes it and the content adapts to fit · ✕ hides it · saves automatically</span><button class="tbtn hb-reset" onclick="resetBoard()">Reset layout</button>' : ''}</div>`;
-    const tray = (ed && hidden.length) ? `<div class="hb-tray"><span class="hb-tray-lbl">Hidden — tap to restore</span>${hidden.map(d => `<button class="hb-tray-chip" onclick="showBlock('${esc(d.id)}')">＋ ${esc(d.label)}</button>`).join('')}</div>` : '';
+    const tray = (ed && hidden.length) ? `<div class="hb-tray"><span class="hb-tray-lbl">Hidden — tap to restore</span>${hidden.map(d => `<button class="hb-tray-chip" onclick="showBlock('${jsPart(d.id)}')">＋ ${esc(d.label)}</button>`).join('')}</div>` : '';
     return `${bar}<div class="home-board${ed ? ' editing' : ''}" id="homeBoard">${visible.map(block).join('')}</div>${tray}`;
 }
 function startBoardDrag(e, blk, board) {
@@ -3939,7 +4173,7 @@ function initBoard() {
     document.addEventListener('pointerdown', e => {
         if (!_editLayout) return;
         const board = document.getElementById('homeBoard'); if (!board) return;
-        if (e.target.closest && (e.target.closest('.hb-hide') || e.target.closest('.hb-size'))) return;
+        if (e.target.closest && (e.target.closest('.hb-hide') || e.target.closest('.hb-size') || e.target.closest('.hb-move'))) return;
         const blk = e.target.closest && e.target.closest('.hb-block'); if (!blk || blk.parentNode !== board) return;
         startBoardDrag(e, blk, board);
     });
@@ -3980,7 +4214,7 @@ function homeActions() {
     return `<div class="deck-actions">
         <button class="da-btn" onclick="manualRefresh()">Refresh now</button>
         <button class="da-btn" onclick="openPalette()">Search · ⌘K</button>
-        ${g.url ? `<button class="da-btn" onclick="window.open('${esc(g.url)}','_blank','noopener')">Open Grafana</button>` : ''}
+        ${g.url ? `<button class="da-btn" onclick="openWeb('${jsPart(g.url)}')">Open Grafana</button>` : ''}
         <button class="da-btn" onclick="location.hash='#/settings'">Settings</button>
         <span class="da-cov">${cov.liveConcepts} concepts live · ${cov.connected}/${cov.total} providers · <a href="#/settings">connect more</a></span>
     </div>`;
@@ -4060,7 +4294,7 @@ function deckChange() {
     return `<section class="lane deck-change"><div class="lane-head"><span class="eyebrow">Recent changes</span><span class="lane-meta">this session</span></div><hr class="hair"><div class="lane-body">${body}</div></section>`;
 }
 function attnLink(it) {
-    if (it.kind === 'service') return it.url ? `window.open('${esc(it.url)}','_blank','noopener')` : `location.hash='#/services'`;
+    if (it.kind === 'service') return it.url ? `openWeb('${jsPart(it.url)}')` : `location.hash='#/services'`;
     if (it.kind === 'pool') return `location.hash='#/storage'`;
     if (it.kind === 'temp' || it.kind === 'host') return `location.hash='#/compute'`;
     if (it.kind === 'wan') return `location.hash='#/networking'`;
@@ -4068,7 +4302,7 @@ function attnLink(it) {
 }
 function attnRowHtml(it) {
     const rib = it.kind === 'service' ? svcRibbon(it.svc || it.name) : '';
-    return `<li class="attn-row" data-state="${it.state}" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" onclick="${attnLink(it)}"><span class="dot ${it.state === 'critical' ? 'crit' : 'warn'}"></span><span class="attn-row__name">${esc(it.name)}</span><span class="attn-row__reason">${esc(it.reason)}</span>${rib}<span class="attn-row__chevron">›</span></li>`;
+    return `<li><button type="button" class="attn-row" data-state="${it.state}" onclick="${attnLink(it)}"><span class="dot ${it.state === 'critical' ? 'crit' : 'warn'}"></span><span class="attn-row__name">${esc(it.name)}</span><span class="attn-row__reason">${esc(it.reason)}</span>${rib}<span class="attn-row__chevron">›</span></button></li>`;
 }
 function svcRibbon(name) {
     const hs = svcHist[name] || [];
@@ -4125,7 +4359,7 @@ function serviceLaneHtml(s) {
     const spark = hs.length > 1 ? `<span class="serviceLane__spark">${sparkline(hs.map(r => r.ms || 0), { w: 84, h: 22, color: 'var(--t3)', sw: 1.4 })}</span>` : `<span class="serviceLane__spark"></span>`;
     const ms = svcOnline(s) ? (Math.round(s.responseTime || 0) + 'ms') : (s.status === 'offline' ? 'down' : '—');
     const dot = st === 'healthy' ? 'ok' : st === 'warning' ? 'warn' : 'crit';
-    const go = s.url ? `window.open('${esc(s.url)}','_blank','noopener')` : `location.hash='#/services'`;
+    const go = s.url ? `openWeb('${jsPart(s.url)}')` : `location.hash='#/services'`;
     return `<div class="serviceLane" data-state="${st}" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" onclick="${go}" title="${esc(s.name)}${s.host ? ' · ' + esc(s.host) : ''}"><span class="serviceLane__name"><span class="dot ${dot}"></span>${esc(s.name)}</span>${svcTimeline(hs)}${spark}<span class="serviceLane__ms">${ms}</span></div>`;
 }
 function homeServiceWall() {
@@ -4210,7 +4444,7 @@ function triageEvidence(it) {
 }
 function triageAge(it) { if (it.kind === 'service') { const a = _acts.find(x => x.name === (it.svc || it.name)); if (a) return 'seen ' + fmtAgo(a.ts); } return 'this session'; }
 function triageFix(it) {
-    if (it.kind === 'service') return it.url ? `<a class="triage-fix" href="${esc(it.url)}" target="_blank" rel="noopener">Open ↗</a>` : `<a class="triage-fix" href="#/services">Open</a>`;
+    if (it.kind === 'service') return it.url ? `<a class="triage-fix" href="${esc(webHref(it.url))}" target="_blank" rel="noopener">Open ↗</a>` : `<a class="triage-fix" href="#/services">Open</a>`;
     if (it.kind === 'pool') return `<a class="triage-fix" href="#/storage">Storage</a>`;
     if (it.kind === 'temp') return `<a class="triage-fix" href="#/hardware">Host</a>`;
     if (it.kind === 'wan') return `<a class="triage-fix" href="#/networking">Network</a>`;
@@ -4349,7 +4583,7 @@ function tileAction(attention) {
         <div class="action-big"><div class="action-num">${attention.length}</div><div class="svc-meta">Issue${attention.length === 1 ? '' : 's'} detected</div></div>
         ${attention.slice(0, 4).map(s => `<div class="action-row"><span class="dot bad" style="margin-top:5px"></span>
             <div style="min-width:0;flex:1"><div class="svc-name">${esc(s.name)}</div><div class="svc-meta">${esc(s.status === 'offline' ? (errText(s.error) || 'Offline — no response') : (svcSlow(s) ? 'Slow — ' + Math.round(s.responseTime) + 'ms' : errText(s.error) || 'API issue'))}</div></div>
-            ${s.url ? `<a class="fix-btn" href="${esc(s.url)}" target="_blank" rel="noopener">Fix</a>` : ''}</div>`).join('')}`;
+            ${s.url ? `<a class="fix-btn" href="${esc(webHref(s.url))}" target="_blank" rel="noopener">Fix</a>` : ''}</div>`).join('')}`;
 }
 
 function tileLauncher() {
@@ -4357,7 +4591,7 @@ function tileLauncher() {
     if (!list.length) return '';
     return `<div class="card-title">Quick Launch</div>
         <div class="launch-grid">
-        ${list.map(s => `<a class="launch-tile" href="${esc(s.url)}" target="_blank" rel="noopener" title="${esc(s.name)}">
+        ${list.map(s => `<a class="launch-tile" href="${esc(webHref(s.url))}" target="_blank" rel="noopener" title="${esc(s.name)}">
             ${iconImg(s.name, 34)}<span>${esc(s.name)}</span></a>`).join('')}
         </div>
         <a href="#/services" class="svc-open" style="display:inline-block;margin-top:12px">All services →</a>`;
@@ -4544,7 +4778,7 @@ function svcNavRow(s) {
     return `<div class="svcnav-row ${_svcSel === s.name ? 'sel' : ''}" data-state="${st === 'healthy' ? '' : st}" data-svc="${esc(s.name)}" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" title="${esc(s.name)}"><span class="dot ${dot}"></span>${iconImg(s.name, 18)}<span class="svcnav-id"><div class="svcnav-name">${esc(s.name)}</div><div class="svcnav-sub">${label}</div></span>${spark}<span class="svcnav-lat">${lat}</span></div>`;
 }
 /* — detail header + buttons — */
-function detBtnOpen(s) { return s.url ? `<a class="det-btn primary" href="${esc(s.url)}" target="_blank" rel="noopener">${opsIco('open')}Open</a>` : ''; }
+function detBtnOpen(s) { return s.url ? `<a class="det-btn primary" href="${esc(webHref(s.url))}" target="_blank" rel="noopener">${opsIco('open')}Open</a>` : ''; }
 function detBtnRestart(s) { const c = containerList().find(c => (prettyCtr(c.name) || '').toLowerCase() === s.name.toLowerCase() || (c.name || '').toLowerCase() === s.name.toLowerCase()); if (dockerControl() && c && c.id) return `<button class="det-btn" onclick="ctrAction('restart',${esc(jstr(c.id))})">${opsIco('restart')}Restart</button>`; return ''; }
 function detHead(s, actions) {
     const st = svcState(s), chip = `<span class="status-chip" data-state="${st === 'healthy' ? 'ok' : st === 'warning' ? 'warn' : 'crit'}"><i class="dot"></i>${svcOnline(s) ? (svcSlow(s) ? 'Slow' : 'Healthy') : (s.status === 'offline' ? 'Down' : 'Error')}</span>`;
@@ -4642,7 +4876,7 @@ function opsInsights(s) {
     const ribbon = svcUptimeStrip(s.name) || '<div class="lbl">warming up…</div>';
     const lastInc = acts.find(a => a.state !== 'healthy');
     const addr = s.url || (s.host ? ('http://' + s.host + (s.port ? ':' + s.port : '')) : '');
-    return `${addr ? `<section class="lane insight-lane"><div class="lane-head"><span class="eyebrow">Address</span></div><hr class="hair"><div class="lane-body"><button class="det-btn mono" onclick="copyText('${esc(addr)}')" title="Copy ${esc(addr)}" style="width:100%;justify-content:flex-start;font-family:var(--mono)">${esc(hostOf(addr))} ⧉</button></div></section>` : ''}
+    return `${addr ? `<section class="lane insight-lane"><div class="lane-head"><span class="eyebrow">Address</span></div><hr class="hair"><div class="lane-body"><button class="det-btn mono" onclick="copyText('${jsPart(addr)}')" title="Copy ${esc(addr)}" style="width:100%;justify-content:flex-start;font-family:var(--mono)">${esc(hostOf(addr))} ⧉</button></div></section>` : ''}
         <section class="lane insight-lane"><div class="lane-head"><span class="eyebrow">Health history</span><span class="lane-meta">${svcHist[s.name] ? svcHist[s.name].filter(r => r.ok > 0).length + '/' + svcHist[s.name].length + ' up' : ''}</span></div><hr class="hair"><div class="lane-body">${ribbon}<div class="insight-row" style="border-top:0;margin-top:6px"><span>Last incident</span><span class="ir-ts">${lastInc ? fmtAgo(lastInc.ts) : '—'}</span></div></div></section>
         <section class="lane insight-lane"><div class="lane-head"><span class="eyebrow">Recent activity</span></div><hr class="hair"><div class="lane-body">${errRows}</div></section>
         <section class="lane insight-lane"><div class="lane-head"><span class="eyebrow">Actions</span></div><hr class="hair"><div class="lane-body"><div class="insight-actions">${actionsHtml}</div></div></section>
@@ -4663,7 +4897,7 @@ function providerStrip(conceptId) {
         const title = x.connected ? 'connected' : degraded ? 'degraded' : 'not connected';
         const addr = providerAddr({ id: x.id, title: x.name });   // its local address — click the chip to copy
         const host = addr ? hostOf(addr) : '';
-        return `<span class="prov-chip ${x.connected ? 'on' : degraded ? 'degraded' : ''}"${addr ? ` role="button" tabindex="0" onclick="copyText('${esc(addr)}')" onkeydown="if(event.key==='Enter'){event.preventDefault();this.click();}" style="cursor:pointer"` : ''} title="${title}${x.note ? ' · ' + esc(x.note) : ''}${host ? ' · ' + esc(host) + ' (click to copy)' : ''}"><span class="dot ${dot}"></span>${esc(x.name)}${host ? ` <i class="prov-ip mono">${esc(host)}</i>` : (x.note ? ` <i>${esc(x.note)}</i>` : '')}</span>`;
+        return `<span class="prov-chip ${x.connected ? 'on' : degraded ? 'degraded' : ''}"${addr ? ` role="button" tabindex="0" onclick="copyText('${jsPart(addr)}')" onkeydown="if(event.key==='Enter'){event.preventDefault();this.click();}" style="cursor:pointer"` : ''} title="${title}${x.note ? ' · ' + esc(x.note) : ''}${host ? ' · ' + esc(host) + ' (click to copy)' : ''}"><span class="dot ${dot}"></span>${esc(x.name)}${host ? ` <i class="prov-ip mono">${esc(host)}</i>` : (x.note ? ` <i>${esc(x.note)}</i>` : '')}</span>`;
     };
     const FRESH_SRC = { media: 'tracearr', automation: 'downloaders', storage: 'host', compute: 'host', networking: 'unifi', applications: 'containers', observability: 'status' };
     return `<div class="provider-strip"><span class="eyebrow">Providers</span>${p.map(cell).join('')}<a class="prov-chip add" href="#/settings">+ add provider</a>${freshTag(FRESH_SRC[conceptId])}</div>`;
@@ -4923,8 +5157,8 @@ window.dnSearch = async function (base, ev) {
     const badge = x => x.inLibrary ? '<span class="dn-badge in">in library</span>' : x.requested ? '<span class="dn-badge req">requested</span>' : '';
     const reqBtn = x => (x.inLibrary || x.requested || !x.mbid) ? '' : `<button class="dn-req-btn" data-mbid="${esc(x.mbid)}" data-artist="${esc(x.artist || '')}" data-album="${esc(x.title || '')}" data-year="${esc(String(x.year || ''))}" onclick="event.stopPropagation();dnRequest(this,'album')" onkeydown="event.stopPropagation()">+ Request</button>`;
     const playBtn = x => (x.inLibrary && x.mbid) ? `<button class="dn-play-btn" data-mbid="${esc(x.mbid)}" data-album="${esc(x.title || '')}" data-cover="${esc(x.cover || '')}" onclick="event.stopPropagation();dnPlayFromBtn(this)" onkeydown="event.stopPropagation()">▶ Play</button>` : '';
-    const alb = (r.albums || []).slice(0, 12).map(x => `<div class="dn-rel" title="${esc([x.title, x.artist, x.year].filter(Boolean).join(' · '))}" onclick="window.open('${esc(base)}/album/${esc(x.mbid)}','_blank','noopener')" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" style="cursor:pointer">${x.cover ? `<img class="dn-rel-art" src="${esc(x.cover)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=\\'dn-rel-art dn-rel-fb\\'>♪</div>'">` : `<div class="dn-rel-art dn-rel-fb">${esc((x.title || '♪')[0].toUpperCase())}</div>`}<div class="dn-rel-t">${esc(x.title || '')}${badge(x)}</div><div class="dn-rel-a">${esc([x.artist, x.year].filter(Boolean).join(' · '))}</div>${playBtn(x)}${reqBtn(x)}</div>`).join('');
-    const art = (r.artists || []).slice(0, 6).map(x => `<button class="dn-chip" onclick="window.open('${esc(base)}/artist/${esc(x.mbid)}','_blank','noopener')" title="open in Dropped Needle"><span class="dn-chip-k">${esc(x.title || '')}</span>${x.inLibrary ? '<span class="dn-chip-v" style="color:var(--ok)">✓</span>' : ''}</button>`).join('');
+    const alb = (r.albums || []).slice(0, 12).map(x => `<div class="dn-rel" title="${esc([x.title, x.artist, x.year].filter(Boolean).join(' · '))}" onclick="openWeb('${jsPart(base)}/album/${jsPart(x.mbid)}')" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" style="cursor:pointer">${x.cover ? `<img class="dn-rel-art" src="${esc(x.cover)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=\\'dn-rel-art dn-rel-fb\\'>♪</div>'">` : `<div class="dn-rel-art dn-rel-fb">${esc((x.title || '♪')[0].toUpperCase())}</div>`}<div class="dn-rel-t">${esc(x.title || '')}${badge(x)}</div><div class="dn-rel-a">${esc([x.artist, x.year].filter(Boolean).join(' · '))}</div>${playBtn(x)}${reqBtn(x)}</div>`).join('');
+    const art = (r.artists || []).slice(0, 6).map(x => `<button class="dn-chip" onclick="openWeb('${jsPart(base)}/artist/${jsPart(x.mbid)}')" title="open in Dropped Needle"><span class="dn-chip-k">${esc(x.title || '')}</span>${x.inLibrary ? '<span class="dn-chip-v" style="color:var(--ok)">✓</span>' : ''}</button>`).join('');
     _dnResHtml = (r.albums && r.albums.length) || (r.artists && r.artists.length)
         ? `${art ? `<div class="svc-group__label" style="margin-top:10px">Artists</div><div class="dn-chips">${art}</div>` : ''}${alb ? `<div class="svc-group__label" style="margin-top:8px">Albums</div><div class="dn-rels">${alb}</div>` : ''}`
         : `<div class="lbl" style="padding:8px 2px">No matches for “${esc(q)}”.</div>`;
@@ -4952,7 +5186,7 @@ window.openDnDrawer = async function (kind) {
         const rows = (r.items || []).map(d => {
             const failed = /^(failed|partial|error)$/i.test(d.status || '');
             const dot = (d.error || failed) ? 'crit' : /^(downloading|snatching)$/i.test(d.status || '') ? 'live' : 'idle';
-            const ctrl = d.id ? (failed ? `<button class="dn-dl-btn" onclick="dnDlAction('${esc(d.id)}','retry',this)">Retry</button>` : `<button class="dn-dl-btn danger" onclick="dnDlAction('${esc(d.id)}','cancel',this)">Cancel</button>`) : '';
+            const ctrl = d.id ? (failed ? `<button class="dn-dl-btn" onclick="dnDlAction('${jsPart(d.id)}','retry',this)">Retry</button>` : `<button class="dn-dl-btn danger" onclick="dnDlAction('${jsPart(d.id)}','cancel',this)">Cancel</button>`) : '';
             return `<div class="dn-np dn-dl-row"><span class="dot ${dot}"></span><span class="dn-np-t">${esc(d.album || d.track || 'item')}</span><span class="dn-np-a">${esc([d.artist, d.status, d.files].filter(Boolean).join(' · '))}${d.error ? ` · <em style="color:var(--crit);font-style:normal">${esc(d.error)}</em>` : ''}</span>${d.progress != null ? `<span class="dn-np-prog mono">${d.progress}%</span>` : ''}${ctrl}</div>`;
         }).join('');
         body.innerHTML = `${summary}${bulk}${rows || '<div class="lbl" style="padding:6px 2px">Nothing in progress or stuck — the queue is clear.</div>'}`;
@@ -4986,7 +5220,7 @@ function dnRenderPlaylists() {
     const owners = [];
     if (pls.some(p => p.isOwner)) owners.push('You');
     pls.forEach(p => { if (!p.isOwner && p.owner && owners.indexOf(p.owner) < 0) owners.push(p.owner); });
-    const fchips = ['*'].concat(owners).map(o => `<button class="dn-chip"${_dnPlFilter === o ? ' data-state="live"' : ''} onclick="dnSetPlFilter('${esc(o).replace(/'/g, "\\'")}')"><span class="dn-chip-k">${esc(o === '*' ? 'All' : o)}</span></button>`).join('');
+    const fchips = ['*'].concat(owners).map(o => `<button class="dn-chip"${_dnPlFilter === o ? ' data-state="live"' : ''} onclick="dnSetPlFilter('${jsPart(o).replace(/'/g, "\\'")}')"><span class="dn-chip-k">${esc(o === '*' ? 'All' : o)}</span></button>`).join('');
     const shown = pls.filter(p => _dnPlFilter === '*' || (_dnPlFilter === 'You' ? p.isOwner : p.owner === _dnPlFilter));
     const cards = shown.map(p => {
         const cov = p.cover ? `<img class="dn-rel-art" src="${esc(p.cover)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=\\'dn-rel-art dn-rel-fb\\'>♪</div>'">` : `<div class="dn-rel-art dn-rel-fb">♪</div>`;
@@ -5014,7 +5248,7 @@ function dnSection() {
         if (!svc || !svcOnline(svc)) return '';   // not enabled, not running → no empty room
         return `<section class="lane dn-lane"><div class="lane-head"><span class="eyebrow">Dropped Needle · music discovery</span><span class="lane-meta"><span class="dot ok"></span>running on your network · not connected</span></div><hr class="hair">
             <div class="connect-note" style="display:flex;align-items:center;gap:12px;padding:12px 14px"><div style="flex:1;min-width:0"><div class="cn-txt">Connect Dropped Needle</div><div class="cn-sub">Requests, new releases from artists you follow, and now-playing land here. In <a href="#" onclick="igGoSetup('${DN_ID}');return false">Settings → Providers</a> use <b>Sign in with Plex</b> (or username &amp; password if your account has one), then Enable.</div></div>
-            ${base ? `<button class="da-btn" style="flex:0 0 auto" onclick="window.open('${esc(base)}','_blank','noopener')">Open app ↗</button>` : ''}</div></section>`;
+            ${base ? `<button class="da-btn" style="flex:0 0 auto" onclick="openWeb('${jsPart(base)}')">Open app ↗</button>` : ''}</div></section>`;
     }
     const w = p.data;
     if (!w) return `<section class="lane dn-lane"><div class="lane-head"><span class="eyebrow">Dropped Needle</span></div><hr class="hair"><div class="lane-body"><div class="g-skel" style="height:56px"></div></div></section>`;
@@ -5022,7 +5256,7 @@ function dnSection() {
     const dn = w.dn || {};
     const link = path => base ? base + path : '';
     const chip = (label, val, state, href) => href
-        ? `<a class="dn-chip" href="${esc(href)}" target="_blank" rel="noopener"${state ? ` data-state="${state}"` : ''}><span class="dn-chip-k">${esc(label)}</span><span class="dn-chip-v mono">${esc(String(val))}</span><span class="dn-chip-go">↗</span></a>`
+        ? `<a class="dn-chip" href="${esc(webHref(href))}" target="_blank" rel="noopener"${state ? ` data-state="${state}"` : ''}><span class="dn-chip-k">${esc(label)}</span><span class="dn-chip-v mono">${esc(String(val))}</span><span class="dn-chip-go">↗</span></a>`
         : `<span class="dn-chip"${state ? ` data-state="${state}"` : ''}><span class="dn-chip-k">${esc(label)}</span><span class="dn-chip-v mono">${esc(String(val))}</span></span>`;
     const st = dn.stats || {};
     const np = dn.nowPlaying || [], dls = dn.downloads || [], dc = dn.dlCounts || {};
@@ -5047,12 +5281,12 @@ function dnSection() {
             <div class="lane-subhead"><span class="svc-group__label" style="padding-top:0">Now playing${np.length ? ` · ${np.length} listening` : ''}</span></div>
             ${dnNowFloor(np)}
             <div class="dn-chips" style="margin-top:12px">${chips}</div>
-            <div class="dn-search"><input class="deck-search" id="dnQ" aria-label="Search artists and albums" placeholder="Search artists & albums…" value="${esc(_dnQuery)}" onkeydown="dnSearch('${esc(base)}', event)"><button class="da-btn" onclick="dnSearch('${esc(base)}')">Search</button></div>
+            <div class="dn-search"><input class="deck-search" id="dnQ" aria-label="Search artists and albums" placeholder="Search artists & albums…" value="${esc(_dnQuery)}" onkeydown="dnSearch('${jsPart(base)}', event)"><button class="da-btn" onclick="dnSearch('${jsPart(base)}')">Search</button></div>
             <div id="dnResults">${_dnResHtml}</div>
             ${dlRows ? `<div class="svc-group__label">Downloads · <a href="#" onclick="openDnDrawer('downloads');return false" style="color:var(--t3)">manage (cancel / retry) →</a></div>${dlRows}` : ''}
             ${rel ? `<div class="svc-group__label">New releases · artists you follow</div><div class="dn-rels">${rel}</div>`
               : recent ? `<div class="svc-group__label">Recently added to the library</div><div class="dn-rels">${recent}</div>`
-              : `<div class="lbl" style="padding:6px 2px">No unseen releases from followed artists — <a href="${esc(link('/discover'))}" target="_blank" rel="noopener" style="color:var(--t3)">open Discover ↗</a></div>`}
+              : `<div class="lbl" style="padding:6px 2px">No unseen releases from followed artists — <a href="${esc(webHref(link('/discover')))}" target="_blank" rel="noopener" style="color:var(--t3)">open Discover ↗</a></div>`}
         </div></section>`;
 }
 PAGES.media = function () {
@@ -5183,7 +5417,7 @@ function dnDlRows() {
     return dls.map(d => {
         const failed = /^(failed|partial|error)$/i.test(String(d.status || ''));
         const pct = d.progress != null ? Math.round(d.progress) : null;
-        const ctrl = d.id ? (failed ? `<button class="dn-dl-btn" onclick="dnDlAction('${esc(d.id)}','retry',this)">Retry</button>` : `<button class="dn-dl-btn danger" onclick="dnDlAction('${esc(d.id)}','cancel',this)">Cancel</button>`) : '';
+        const ctrl = d.id ? (failed ? `<button class="dn-dl-btn" onclick="dnDlAction('${jsPart(d.id)}','retry',this)">Retry</button>` : `<button class="dn-dl-btn danger" onclick="dnDlAction('${jsPart(d.id)}','cancel',this)">Cancel</button>`) : '';
         return `<div class="dl-item">${iconImg('Dropped Needle', 20)}<span class="dl-name"><b>${esc(d.album || d.track || 'grab')}</b><i class="dl-route">${esc(['music', d.artist, d.status, d.files].filter(Boolean).join(' · '))}${d.error ? ' · ' + esc(d.error) : ''}</i></span><span class="dl-prog"><i class="${failed ? 'stall' : ''}" style="width:${pct || 0}%"></i></span><span class="dl-v">${failed ? 'stuck' : (pct != null ? pct + '%' : '')}</span>${ctrl}</div>`;
     });
 }
@@ -5342,7 +5576,7 @@ PAGES.logs = function () {
     if (!list.length) return `<div class="logs-view">${providerStrip('applications')}<section class="lane">${connectNote('No containers', 'Docker is connected but lists no containers yet.')}</section></div>`;
     const sorted = list.slice().sort((a, b) => (b.running - a.running) || (a.label || a.name || '').localeCompare(b.label || b.name || ''));
     if (!_logsSel || !sorted.some(c => (c.id || c.name) === _logsSel)) { const first = sorted.find(c => c.running) || sorted[0]; _logsSel = first.id || first.name; _logsSelName = first.label || first.name; }
-    const rail = sorted.map(c => { const id = c.id || c.name; return `<button class="log-pick ${id === _logsSel ? 'active' : ''}" onclick="logsPick('${esc(id)}','${esc((c.label || c.name || '').replace(/'/g, ''))}')"><span class="dot ${c.running ? 'live' : 'idle'}"></span><span class="lp-name">${esc(c.label || c.name)}</span></button>`; }).join('');
+    const rail = sorted.map(c => { const id = c.id || c.name; return `<button class="log-pick ${id === _logsSel ? 'active' : ''}" onclick="logsPick('${jsPart(id)}','${jsPart((c.label || c.name || '').replace(/'/g, ''))}')"><span class="dot ${c.running ? 'live' : 'idle'}"></span><span class="lp-name">${esc(c.label || c.name)}</span></button>`; }).join('');
     return `<div class="logs-view">
         ${providerStrip('applications')}
         <div class="logs-shell">
@@ -5404,10 +5638,12 @@ function renderUwRail() {
 let _drawerOpener = null, _drawerOnClose = null;
 window.openDrawer = function (title, sub, bodyHtml, footHtml, onClose) {
     const d = document.getElementById('drawer');
-    _drawerOpener = document.activeElement;
+    if (d.inert) _drawerOpener = document.activeElement;
     _drawerOnClose = onClose || null;
-    d.innerHTML = `<div class="drawer-head"><div style="flex:1;min-width:0"><div class="drawer-title">${title}</div>${sub ? `<div class="drawer-sub">${sub}</div>` : ''}</div><button class="drawer-x" onclick="closeDrawer()" aria-label="Close">✕</button></div>
+    d.innerHTML = `<div class="drawer-head"><div style="flex:1;min-width:0"><div class="drawer-title" id="drawerTitle">${title}</div>${sub ? `<div class="drawer-sub">${sub}</div>` : ''}</div><button class="drawer-x" onclick="closeDrawer()" aria-label="Close">✕</button></div>
         <div class="drawer-body">${bodyHtml}</div>${footHtml ? `<div class="drawer-foot">${footHtml}</div>` : ''}`;
+    d.inert = false;
+    d.setAttribute('aria-labelledby', 'drawerTitle');
     d.setAttribute('data-open', 'true');
     document.getElementById('drawerScrim').setAttribute('data-open', 'true');
     const x = d.querySelector('.drawer-x'); if (x) x.focus();
@@ -5415,6 +5651,7 @@ window.openDrawer = function (title, sub, bodyHtml, footHtml, onClose) {
 window.closeDrawer = function () {
     const d = document.getElementById('drawer');
     if (!d || d.getAttribute('data-open') !== 'true') return;
+    d.inert = true;
     d.setAttribute('data-open', 'false');
     document.getElementById('drawerScrim').setAttribute('data-open', 'false');
     if (_drawerOpener && _drawerOpener.focus) { try { _drawerOpener.focus(); } catch (e) {} }
@@ -5490,7 +5727,7 @@ function netTopoCanvas(roots, kids) {
         edges += `<path class="edge ${cls}" d="M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}" stroke-width="${sw.toFixed(1)}"/>`;
     }));
     const nodeHtml = nodes.map(n => { const d = n.d, sel = _netSel === d.name ? 'sel' : '', off = d.online ? '' : 'off';
-        return `<g class="tnode ${sel} ${off}"><rect class="tnode-box" x="${n.x}" y="${(n.y - NH / 2).toFixed(1)}" width="${NW}" height="${NH}" rx="8"/><foreignObject x="${n.x}" y="${(n.y - NH / 2).toFixed(1)}" width="${NW}" height="${NH}"><div xmlns="http://www.w3.org/1999/xhtml" class="tnode-inner" onclick="netSelect('${esc(d.name)}')">${deviceIcon(d, 22)}<div class="tnode-txt"><div class="tnode-nm">${esc(d.name || d.model)}</div><div class="tnode-cl"><span class="dot ${d.online ? 'ok' : 'crit'}"></span>${d.clients || 0} client${d.clients === 1 ? '' : 's'}</div></div></div></foreignObject></g>`;
+        return `<g class="tnode ${sel} ${off}"><rect class="tnode-box" x="${n.x}" y="${(n.y - NH / 2).toFixed(1)}" width="${NW}" height="${NH}" rx="8"/><foreignObject x="${n.x}" y="${(n.y - NH / 2).toFixed(1)}" width="${NW}" height="${NH}"><div xmlns="http://www.w3.org/1999/xhtml" class="tnode-inner" onclick="netSelect('${jsPart(d.name)}')">${deviceIcon(d, 22)}<div class="tnode-txt"><div class="tnode-nm">${esc(d.name || d.model)}</div><div class="tnode-cl"><span class="dot ${d.online ? 'ok' : 'crit'}"></span>${d.clients || 0} client${d.clients === 1 ? '' : 's'}</div></div></div></foreignObject></g>`;
     }).join('');
     return `<div class="topo-wrap"><svg class="topo-canvas" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="height:${Math.round(H)}px"><g class="topo-edges">${edges}</g><g class="topo-nodes">${nodeHtml}</g></svg></div>`;
 }
@@ -5541,7 +5778,7 @@ window.openClientsDrawer = function () {
 function apRow(d) {
     const sat = d.satisfaction != null ? Math.round(d.satisfaction) : null;
     const satCls = sat == null ? '' : sat >= 90 ? '' : sat >= 70 ? 'warn' : 'crit';
-    return `<div class="crow is-link" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" onclick="netSelect(${jstr(d.name)})" title="open${esc(d.name)}"><span class="cx-name"><b>${esc(d.name)}</b><i class="cx-ip">${esc(d.model || 'AP')}</i></span><span class="cx-band">${d.clients || 0} client${d.clients === 1 ? '' : 's'}</span><span class="cx-uplink">${d.online ? 'online' : '<em style="color:var(--crit)">offline</em>'}</span><span class="cx-thru">${sat != null ? `<em class="${satCls}" style="${satCls ? '' : 'color:var(--t1)'}">${sat}% exp</em>` : '—'}</span></div>`;
+    return `<div class="crow is-link" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" onclick="netSelect(${esc(jstr(d.name))})" title="open${esc(d.name)}"><span class="cx-name"><b>${esc(d.name)}</b><i class="cx-ip">${esc(d.model || 'AP')}</i></span><span class="cx-band">${d.clients || 0} client${d.clients === 1 ? '' : 's'}</span><span class="cx-uplink">${d.online ? 'online' : '<em style="color:var(--crit)">offline</em>'}</span><span class="cx-thru">${sat != null ? `<em class="${satCls}" style="${satCls ? '' : 'color:var(--t1)'}">${sat}% exp</em>` : '—'}</span></div>`;
 }
 function clientRow(c) {
     const bandTxt = c.wired ? 'wired' : [(c.radio || '').toString().toUpperCase().replace('NG', '2.4G').replace('NA', '5G'), c.channel ? 'ch' + c.channel : ''].filter(Boolean).join(' ');
@@ -5604,7 +5841,7 @@ window.unifiColorPop = function (btn, id, current) {
     const cur = (current || '').toLowerCase();
     const pop = document.createElement('div');
     pop.className = 'uctl-cpop';
-    pop.innerHTML = `<div class="uctl-cpop-cap">LED color</div><div class="uctl-cpop-grid">${UNIFI_LED_COLORS.map(c => `<button class="uctl-sw${cur === c ? ' on' : ''}" style="background:${c}" onclick="unifiPickColor(this,'${esc(id)}','${c}')" aria-label="Set LED ${c}"></button>`).join('')}</div>`;
+    pop.innerHTML = `<div class="uctl-cpop-cap">LED color</div><div class="uctl-cpop-grid">${UNIFI_LED_COLORS.map(c => `<button class="uctl-sw${cur === c ? ' on' : ''}" style="background:${c}" onclick="unifiPickColor(this,'${jsPart(id)}','${c}')" aria-label="Set LED ${c}"></button>`).join('')}</div>`;
     document.body.appendChild(pop);
     const r = btn.getBoundingClientRect(), pr = pop.getBoundingClientRect();
     let left = Math.min(r.left, window.innerWidth - pr.width - 10);
@@ -5634,10 +5871,10 @@ function netDeviceControl() {
         return `<div class="uctl-row" data-id="${esc(d.id || '')}">
             <div class="uctl-id">${deviceIcon(d, 22)}<div><div class="uctl-name">${esc(d.name || d.model)}</div><div class="uctl-sub"><span class="dot ${d.online ? 'good' : 'bad'}"></span>${esc(d.model || '')}</div></div></div>
             <div class="uctl-actions">
-                <button class="uctl-btn${_uniLocating[d.mac] ? ' on' : ''}" data-loc="${esc(d.mac || '')}" ${d.mac ? '' : 'disabled'} onclick="unifiLocate(this,'${esc(d.mac || '')}')" title="Blink the LED to find this device (click again to stop)">${_uniLocating[d.mac] ? 'Stop' : 'Locate'}</button>
-                <span class="uctl-seg">${['on', 'off', 'default'].map(m => `<button class="${led === m ? 'on' : ''}" ${d.id ? '' : 'disabled'} onclick="unifiLedMode(this,'${esc(d.id || '')}','${m}')">${m === 'default' ? 'Auto' : m === 'on' ? 'On' : 'Off'}</button>`).join('')}</span>
-                ${(d.led && d.led.colorCapable) ? `<button class="uctl-btn uctl-colorbtn" data-cid="${esc(d.id || '')}" ${d.id ? '' : 'disabled'} onclick="unifiColorPop(this,'${esc(d.id || '')}','${esc(color)}')" title="Set the LED color"><span class="uctl-cbdot" style="background:${esc(color)}"></span>Color<span class="uctl-cbcar">▾</span></button>` : ''}
-                <button class="uctl-btn uctl-danger" ${d.mac ? '' : 'disabled'} onclick="unifiRestart(this,'${esc(d.mac || '')}',${jstr(d.name || d.model || 'device')})" title="Reboot this device">Restart</button>
+                <button class="uctl-btn${_uniLocating[d.mac] ? ' on' : ''}" data-loc="${esc(d.mac || '')}" ${d.mac ? '' : 'disabled'} onclick="unifiLocate(this,'${jsPart(d.mac || '')}')" title="Blink the LED to find this device (click again to stop)">${_uniLocating[d.mac] ? 'Stop' : 'Locate'}</button>
+                <span class="uctl-seg">${['on', 'off', 'default'].map(m => `<button class="${led === m ? 'on' : ''}" ${d.id ? '' : 'disabled'} onclick="unifiLedMode(this,'${jsPart(d.id || '')}','${m}')">${m === 'default' ? 'Auto' : m === 'on' ? 'On' : 'Off'}</button>`).join('')}</span>
+                ${(d.led && d.led.colorCapable) ? `<button class="uctl-btn uctl-colorbtn" data-cid="${esc(d.id || '')}" ${d.id ? '' : 'disabled'} onclick="unifiColorPop(this,'${jsPart(d.id || '')}','${jsPart(color)}')" title="Set the LED color"><span class="uctl-cbdot" style="background:${esc(color)}"></span>Color<span class="uctl-cbcar">▾</span></button>` : ''}
+                <button class="uctl-btn uctl-danger" ${d.mac ? '' : 'disabled'} onclick="unifiRestart(this,'${jsPart(d.mac || '')}',${esc(jstr(d.name || d.model || 'device'))})" title="Reboot this device">Restart</button>
             </div>
         </div>`;
     }).join('');
@@ -5769,7 +6006,7 @@ function poolLane(p, t, fsAll) {
     const free = p.free != null ? p.free : (p.size != null && p.used != null ? Math.max(0, p.size - p.used) : null);
     const open = _poolOpen === p.name;
     return `<article class="pool-lane" data-pool="${esc(p.name)}" data-state="${st}" data-expanded="${open ? 'true' : 'false'}">
-        <div class="pool-lane-summary" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" onclick="expandPool('${esc(p.name)}')">
+        <div class="pool-lane-summary" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" onclick="expandPool('${jsPart(p.name)}')">
             ${capacityRing(pct, fmtBytes(free != null ? free : 0), st)}
             <div class="pool-ident">
                 <div class="pool-name-row"><span class="pool-name">${esc(p.name)}</span><span class="status-chip" data-state="${healthState}"><i class="dot"></i>${esc(health)}</span></div>
@@ -5806,7 +6043,7 @@ PAGES.storage = function () {
     const unhealthy = pools.filter(p => p.health && !/(online|healthy)/i.test(p.health));
     const hotDrive = driveTemps.slice().sort((a, b) => b.value - a.value)[0];
     const cfgOK = t && t.configured !== false && !t.error;
-    const seams = pools.map(p => { const pct = Math.round(p.pct || 0), st = poolState(pct); return `<button class="fleetseg" data-pool="${esc(p.name)}" data-state="${st}" style="flex:${Math.max(1, Math.round(p.size || 1))} 1 0" title="${esc(p.name)} · ${fmtBytes(p.used || 0)} / ${fmtBytes(p.size || 0)}" onclick="expandPool('${esc(p.name)}')"><span class="fleetseg-fill" style="width:${Math.min(100, pct)}%"></span><span class="fleetseg-redline"></span><span class="fleetseg-lbl">${esc(p.name)}</span></button>`; }).join('');
+    const seams = pools.map(p => { const pct = Math.round(p.pct || 0), st = poolState(pct); return `<button class="fleetseg" data-pool="${esc(p.name)}" data-state="${st}" style="flex:${Math.max(1, Math.round(p.size || 1))} 1 0" title="${esc(p.name)} · ${fmtBytes(p.used || 0)} / ${fmtBytes(p.size || 0)}" onclick="expandPool('${jsPart(p.name)}')"><span class="fleetseg-fill" style="width:${Math.min(100, pct)}%"></span><span class="fleetseg-redline"></span><span class="fleetseg-lbl">${esc(p.name)}</span></button>`; }).join('');
     return `<div class="stor-view">${providerStrip('storage')}
         <header class="spine-head">
             <div><div class="eyebrow">Free across ${pools.length} pool${pools.length > 1 ? 's' : ''}</div><div class="spine-free">${fmtBytes(totalFree > 0 ? totalFree : 0)}</div><div class="spine-of">of ${fmtBytes(totalCap)} total · ${usedPct}% used</div></div>
@@ -5967,7 +6204,7 @@ function fmtCpuPct(v) { return v == null ? '—' : v >= 10 ? Math.round(v) + '%'
 function appCard(a) {
     const state = a.warns.length ? (a.running < a.total ? 'crit' : 'warn') : '';
     const open = openLinks(a.url, externalFor(a.key));
-    return `<div class="app-card${state ? ' has-warn' : ''}"${state ? ` data-state="${state}"` : ''} tabindex="0" role="button" onclick="openAppDrawer('${esc(a.key)}')" onkeydown="if(event.key==='Enter')this.click()">
+    return `<div class="app-card${state ? ' has-warn' : ''}"${state ? ` data-state="${state}"` : ''} tabindex="0" role="button" onclick="openAppDrawer('${jsPart(a.key)}')" onkeydown="if(event.key==='Enter')this.click()">
         <div class="app-card-head">${iconImg(a.title, 30)}<div class="app-id"><span class="app-name">${esc(a.title)}</span><span class="app-meta"><span class="dot ${a.running === a.total ? 'ok' : 'crit'}"></span>${a.running}/${a.total} container${a.total === 1 ? '' : 's'}${a.started ? ' · up ' + fmtUptime(Date.now() / 1000 - a.started) : ''}</span></div>${open}</div>
         <div class="app-stats">
             <span class="app-stat"><span class="as-k">CPU</span><span class="as-v">${fmtCpuPct(a.cpu)}</span></span>
@@ -6009,8 +6246,8 @@ window.openAppDrawer = function (key) {
         ? `<div class="connect-note" style="margin-top:10px"><div class="cn-sub">Logs, restart and stop are available per container in the <a href="#" onclick="setAppView('containers');closeDrawer();return false">containers view</a>.</div></div>`
         : `<div class="connect-note" style="margin-top:10px"><div class="cn-txt">Read-only via cAdvisor</div><div class="cn-sub">Connect a Docker host in <a href="#/settings">Settings</a> for logs, restarts, ports, volumes and env.</div></div>`;
     const foot = [
-        a.url ? `<button class="det-btn" onclick="window.open('${esc(a.url)}','_blank','noopener')">Open ${esc(a.title)} ↗</button>` : '',
-        `<button class="det-btn" onclick="setAppView('containers');ctrSearch='${esc(a.key)}';closeDrawer()">View containers</button>`
+        a.url ? `<button class="det-btn" onclick="openWeb('${jsPart(a.url)}')">Open ${esc(a.title)} ↗</button>` : '',
+        `<button class="det-btn" onclick="setAppView('containers');ctrSearch='${jsPart(a.key)}';closeDrawer()">View containers</button>`
     ].filter(Boolean).join('');
     openDrawer(`${iconImg(a.title, 22)}${esc(a.title)}`, `${esc(a.category)} · ${a.running}/${a.total} running${a.svcName ? ' · probe: ' + esc(a.svcName) : ''}`,
         `${roll}${warns}<div class="svc-group__label" style="margin-top:10px">Containers</div>${rows}${cfgNote}`, foot);
@@ -6191,8 +6428,8 @@ async function saveSettings(patch, msg) {
     catch (e) { toast('Save failed: ' + e.message); return false; }
 }
 function integrationBadge(ok) { return `<span class="badge ${ok ? 'good' : ''}" style="margin-left:auto">${ok ? 'Connected' : 'Not set'}</span>`; }
-function field(label, id, value, ph, type) { return `<div class="set-field"><label>${esc(label)}</label><input class="set-input" id="${id}" type="${type || 'text'}" value="${esc(value)}" placeholder="${esc(ph || '')}"></div>`; }
-function credField(label, id, redacted, ph, type) { const set = redacted === '***'; return `<div class="set-field"><label>${esc(label)}${set ? ' <span style="color:var(--green);font-weight:600">· set</span>' : ''}</label><input class="set-input" id="${id}" type="${type || 'password'}" value="" autocomplete="off" placeholder="${set ? 'leave blank to keep current' : esc(ph || 'API key')}"></div>`; }
+function field(label, id, value, ph, type) { return `<div class="set-field"><label for="${id}">${esc(label)}</label><input class="set-input" id="${id}" type="${type || 'text'}" value="${esc(value)}" placeholder="${esc(ph || '')}"></div>`; }
+function credField(label, id, redacted, ph, type) { const set = redacted === '***'; return `<div class="set-field"><label for="${id}">${esc(label)}${set ? ' <span style="color:var(--green);font-weight:600">· set</span>' : ''}</label><input class="set-input" id="${id}" type="${type || 'password'}" value="" autocomplete="off" placeholder="${set ? 'leave blank to keep current' : esc(ph || 'API key')}"></div>`; }
 
 /* =========================== METRICS (Grafana) =========================== */
 function grafanaConfig() {
@@ -6429,7 +6666,7 @@ window.dnPlexSignin = async function () {
         await igSave('droppedneedle', null);   // persist the URL field first
         const pin = await jpost('/api/dn/plex/pin', {});
         if (!pin.ok) { say('✗ ' + (pin.error || 'could not start Plex sign-in'), 'bad'); return; }
-        window.open(pin.auth_url, '_blank', 'noopener');
+        openWeb(pin.auth_url);
         say('Waiting for approval on plex.tv…');
         const t0 = Date.now();
         while (Date.now() - t0 < 180000) {
@@ -6537,7 +6774,7 @@ async function loadAudit() { try { Store.audit = await jget('/api/audit?limit=10
 function settingsIntel() {
     const items = [];
     Providers.all().filter(p => p.setupState !== 'available' && p.errorState).forEach(p =>
-        items.push({ s: p.healthState === 'offline' ? 'crit' : 'warn', msg: `${p.title}: ${p.errorState.message}`, act: 'Configure', run: `openProviderCfg('${esc(p.id)}')` }));
+        items.push({ s: p.healthState === 'offline' ? 'crit' : 'warn', msg: `${p.title}: ${p.errorState.message}`, act: 'Configure', run: `openProviderCfg('${jsPart(p.id)}')` }));
     const meta = Store.meta;
     if (meta && !meta.authEnabled) items.push({ s: 'warn', msg: 'No sign-in required — anyone on the LAN can use this dashboard', act: 'How to fix', run: `setSettingsDest('security')` });
     let lastExp = 0; try { lastExp = Number(localStorage.getItem('cc-last-export')) || 0; } catch (e) {}
@@ -6567,7 +6804,7 @@ function securityLedger() {
         ['ok', 'Rate limiting', 'Per-IP token bucket on every route · scanners get 429', 'Enforced'],
         ['ok', 'SSRF hardening', 'Fetch targets resolve from server config only · port probes limited to the LAN · proxied responses size-bounded', 'Enforced'],
         (Store.meta && Store.meta.insecureTls)
-            ? ['warn', 'Outbound TLS verification', 'Relaxed (ALLOW_INSECURE_TLS=1) — self-signed upstreams trusted. Fine on a trusted LAN; supply a CA bundle before exposing beyond it', 'Relaxed']
+            ? ['warn', 'Outbound TLS verification', 'Certificate bypass is enabled. Prefer a trusted CA bundle for self-signed upstreams', 'Relaxed']
             : ['ok', 'Outbound TLS verification', 'On by default — upstream certificates are verified. Self-signed homelab endpoints opt in explicitly', 'Verified'],
         ['ok', 'Audit log', 'Settings, container and auth actions are journaled — never the values', 'On'],
         (Store.meta && Store.meta.authEnabled)
@@ -6592,9 +6829,9 @@ function servicesLedger(customNames, hidden) {
     </div>
     <section class="lane svc-ledger" style="margin-top:12px">
         <div class="svc-lrow head"><span>Service</span><span>Type</span><span>Address</span><span>State</span><span></span></div>
-        ${Store.services.map(x => `<div class="svc-lrow"><span class="svc-nm">${esc(x.name)}${customNames.has(x.name) ? ' · custom' : ''}</span><span class="svc-ty">${esc(x.type || 'service')}</span><span class="svc-addr">${esc(x.host)}:${esc(x.port)}</span><span class="dot ${svcOnline(x) ? 'ok' : 'crit'}"></span><button class="iconbtn danger" title="Remove" onclick="removeService(${jstr(x.name)})">✕</button></div>`).join('')}
+        ${Store.services.map(x => `<div class="svc-lrow"><span class="svc-nm">${esc(x.name)}${customNames.has(x.name) ? ' · custom' : ''}</span><span class="svc-ty">${esc(x.type || 'service')}</span><span class="svc-addr">${esc(x.host)}:${esc(x.port)}</span><span class="dot ${svcOnline(x) ? 'ok' : 'crit'}"></span><button class="iconbtn danger" title="Remove" onclick="removeService(${esc(jstr(x.name))})">✕</button></div>`).join('')}
     </section>
-    ${hidden.length ? `<div class="dest-sub" style="margin-top:14px">Hidden: ${hidden.map(n => `<span class="badge restore-chip" onclick="restoreService(${jstr(n)})">${esc(n)} ↩</span>`).join(' ')}</div>` : ''}`;
+    ${hidden.length ? `<div class="dest-sub" style="margin-top:14px">Hidden: ${hidden.map(n => `<span class="badge restore-chip" onclick="restoreService(${esc(jstr(n))})">${esc(n)} ↩</span>`).join(' ')}</div>` : ''}`;
 }
 /* — per-provider configuration, rendered INSIDE the provider's drawer — */
 function nativeCfgForm(id) {
@@ -6629,7 +6866,7 @@ function nativeCfgForm(id) {
             ${field('Address (URL)', 'np_url_' + id, url, ph)}
             ${field('External URL', 'np_ext_' + id, (s.endpoints && s.endpoints[svcName] && s.endpoints[svcName].externalUrl) || '', 'https://service.example.com — reach it anywhere (optional)')}
             ${needsKey ? credField('API key', 'np_key_' + id, keyOf(svcName)) : ''}
-            <button class="tbtn primary" style="margin-top:8px" onclick="saveNativeProbe('${id}', ${jstr(svcName)}, ${needsKey})">Save &amp; connect</button>`;
+            <button class="tbtn primary" style="margin-top:8px" onclick="saveNativeProbe('${id}', ${esc(jstr(svcName))}, ${needsKey})">Save &amp; connect</button>`;
     }
     return `<div class="set-desc">This provider is read directly from the server's probe configuration — nothing to configure here. It reports automatically while the endpoint is reachable.</div>`;
 }
@@ -6697,16 +6934,16 @@ function providerAddr(p) {
     return (p.links && p.links.open) || '';
 }
 /* Copyable address chip — click to copy the full URL, shows the host:port. */
-function addrChip(addr) { return addr ? `<button class="pv-addr mono" onclick="copyText('${esc(addr)}')" title="Copy ${esc(addr)}">${esc(hostOf(addr))} ⧉</button>` : ''; }
+function addrChip(addr) { return addr ? `<button class="pv-addr mono" onclick="copyText('${jsPart(addr)}')" title="Copy ${esc(addr)}">${esc(hostOf(addr))} ⧉</button>` : ''; }
 /* External/public address chip — the reach-anywhere URL, opens in a new tab. A bare
    domain is upgraded to https:// (which also neutralises any non-http scheme). */
-function extChip(url) { if (!url) return ''; let u = String(url).trim(); if (!/^https?:\/\//i.test(u)) u = 'https://' + u; return `<a class="pv-addr mono" href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="Open ${esc(u)} (external)">${esc(hostOf(u))} ↗</a>`; }
+function extChip(url) { if (!url) return ''; let u = String(url).trim(); if (!/^https?:\/\//i.test(u)) u = 'https://' + u; return `<a class="pv-addr mono" href="${esc(webHref(u))}" target="_blank" rel="noopener noreferrer" title="Open ${esc(u)} (external)">${esc(hostOf(u))} ↗</a>`; }
 function normOpen(u) { u = String(u || '').trim(); if (!u) return ''; if (!/^https?:\/\//i.test(u)) u = 'https://' + u; return u; }
 /* Compact open links for dashboard tiles + container app cards — Internal / External
    when both exist, else a single Open. stopPropagation so a card's own click still works. */
 function openLinks(internal, external) {
     const i = normOpen(internal), e = normOpen(external);
-    const lnk = (u, lbl, cls, kind) => `<a class="${cls}" href="${esc(u)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open ${esc(u)}${kind ? ' (' + kind + ')' : ''}">${lbl}</a>`;
+    const lnk = (u, lbl, cls, kind) => `<a class="${cls}" href="${esc(webHref(u))}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open ${esc(u)}${kind ? ' (' + kind + ')' : ''}">${lbl}</a>`;
     // External is the default when it's configured; internal stays one click away.
     if (i && e) return lnk(e, 'ext ↗', 'ig-open', 'external · default') + lnk(i, 'int ↗', 'ig-open ig-open-alt', 'internal');
     const one = e || i;
@@ -6721,15 +6958,15 @@ function providerExternal(p) { if (!p) return ''; if (p.links && p.links.externa
    offer the choice (Internal / External) instead of silently defaulting to one. */
 function openChooser(internal, external) {
     const i = normOpen(internal), e = normOpen(external);
-    if (i && e) return `<a class="pv-addr mono" href="${esc(e)}" target="_blank" rel="noopener noreferrer" title="Open ${esc(e)} (external · default)">External ↗</a><a class="pv-addr mono pv-addr-alt" href="${esc(i)}" target="_blank" rel="noopener noreferrer" title="Open ${esc(i)} (internal)">Internal ↗</a>`;
+    if (i && e) return `<a class="pv-addr mono" href="${esc(webHref(e))}" target="_blank" rel="noopener noreferrer" title="Open ${esc(e)} (external · default)">External ↗</a><a class="pv-addr mono pv-addr-alt" href="${esc(webHref(i))}" target="_blank" rel="noopener noreferrer" title="Open ${esc(i)} (internal)">Internal ↗</a>`;
     const one = e || i;
-    return one ? `<a class="pv-addr mono" href="${esc(one)}" target="_blank" rel="noopener noreferrer" title="Open ${esc(one)}">Open ↗</a>` : '';
+    return one ? `<a class="pv-addr mono" href="${esc(webHref(one))}" target="_blank" rel="noopener noreferrer" title="Open ${esc(one)}">Open ↗</a>` : '';
 }
 function openButtons(internal, external, title) {
     const i = normOpen(internal), e = normOpen(external);
-    if (i && e) return `<button class="det-btn primary" onclick="window.open('${esc(e)}','_blank','noopener')">Open External ↗</button><button class="det-btn" onclick="window.open('${esc(i)}','_blank','noopener')">Internal ↗</button>`;
+    if (i && e) return `<button class="det-btn primary" onclick="openWeb('${jsPart(e)}')">Open External ↗</button><button class="det-btn" onclick="openWeb('${jsPart(i)}')">Internal ↗</button>`;
     const one = e || i;
-    return one ? `<button class="det-btn" onclick="window.open('${esc(one)}','_blank','noopener')">Open${title ? ' ' + esc(title) : ''} ↗</button>` : '';
+    return one ? `<button class="det-btn" onclick="openWeb('${jsPart(one)}')">Open${title ? ' ' + esc(title) : ''} ↗</button>` : '';
 }
 /* Tailscale device browser — your tailnet at a glance, each device's 100.x IP one click to copy. */
 window.openTsDrawer = async function (id) {
@@ -6741,7 +6978,7 @@ window.openTsDrawer = async function (id) {
     const devs = (w && w.tailscale && w.tailscale.devices) || [];
     if (!devs.length) { body.innerHTML = (w && w.ok === false) ? `<div class="connect-note"><div class="cn-sub">Can't reach Tailscale: ${esc(errText(w.error) || 'unreachable')}</div></div>` : '<div class="lbl" style="padding:6px 2px">No devices — connect Tailscale in Settings → Providers with an API access token.</div>'; return; }
     const online = devs.filter(d => d.online).length;
-    body.innerHTML = `<div class="svc-group__label" style="padding-top:0">${devs.length} device${devs.length === 1 ? '' : 's'} · ${online} online</div>${devs.map(d => `<div class="ts-dev"><span class="dot ${d.online ? 'ok' : 'idle'}"></span><span class="ts-dev-n">${esc(d.name)}${d.update ? ' <i class="ts-upd">update</i>' : ''}</span><span class="ts-dev-os">${esc(d.os || '')}</span>${d.ip ? `<button class="ts-dev-ip mono" onclick="copyText('${esc(d.ip)}')" title="Copy ${esc(d.ip)}">${esc(d.ip)} ⧉</button>` : ''}<span class="ts-dev-seen">${d.online ? 'online' : (d.lastSeen ? fmtAgo(new Date(d.lastSeen).getTime()) : '—')}</span></div>`).join('')}`;
+    body.innerHTML = `<div class="svc-group__label" style="padding-top:0">${devs.length} device${devs.length === 1 ? '' : 's'} · ${online} online</div>${devs.map(d => `<div class="ts-dev"><span class="dot ${d.online ? 'ok' : 'idle'}"></span><span class="ts-dev-n">${esc(d.name)}${d.update ? ' <i class="ts-upd">update</i>' : ''}</span><span class="ts-dev-os">${esc(d.os || '')}</span>${d.ip ? `<button class="ts-dev-ip mono" onclick="copyText('${jsPart(d.ip)}')" title="Copy ${esc(d.ip)}">${esc(d.ip)} ⧉</button>` : ''}<span class="ts-dev-seen">${d.online ? 'online' : (d.lastSeen ? fmtAgo(new Date(d.lastSeen).getTime()) : '—')}</span></div>`).join('')}`;
 };
 function providerCard(p) {
     const cat = p.kind === 'catalog' ? (Store.integrations || []).find(x => x.id === p.id) : null;
@@ -6756,12 +6993,12 @@ function providerCard(p) {
         <div class="pv-facts"><span class="pv-fact">${esc(p.concepts.map(c => c[0].toUpperCase() + c.slice(1)).join(' · ') || '—')}</span><span class="pv-fact mono">${esc(rt)}</span>${p.scope === 'control' ? '<span class="pv-fact" style="color:var(--live)">control</span>' : ''}${addrChip(addr)}${openChooser(addr, providerExternal(p))}</div>
         ${p.errorState ? `<div class="pv-err">${esc(p.errorState.message)}</div>` : ''}
         <div class="pv-acts">
-            <button class="tbtn" onclick="openProviderCfg('${esc(p.id)}')">Configure</button>
-            <button class="tbtn" onclick="testProvider('${esc(p.id)}')">Test</button>
-            ${String(p.id).split('#')[0] === 'tailscale' && cat && cat.enabled ? `<button class="tbtn" onclick="openTsDrawer('${esc(p.id)}')">Devices ↗</button>` : ''}
-            ${cat && cat.enabled && cat.actions && serviceControlEnabled() ? cat.actions.map(a => `<button class="tbtn${a.danger ? ' danger' : ''}" onclick="runProviderAction('${esc(p.id)}','${esc(a.id)}')" title="${a.risk === 'destructive' ? 'Destructive — asks for confirmation' : 'Control action'}">${esc(a.label)}</button>`).join('') : ''}
-            ${cat && cat.enabled ? `<button class="tbtn danger" onclick="igDisable('${esc(p.id)}')">Disable</button>` : ''}
-            ${p.links && p.links.open ? `<button class="tbtn" onclick="window.open('${esc(p.links.open)}','_blank','noopener')">Open ↗</button>` : ''}
+            <button class="tbtn" onclick="openProviderCfg('${jsPart(p.id)}')">Configure</button>
+            <button class="tbtn" onclick="testProvider('${jsPart(p.id)}')">Test</button>
+            ${String(p.id).split('#')[0] === 'tailscale' && cat && cat.enabled ? `<button class="tbtn" onclick="openTsDrawer('${jsPart(p.id)}')">Devices ↗</button>` : ''}
+            ${cat && cat.enabled && cat.actions && serviceControlEnabled() ? cat.actions.map(a => `<button class="tbtn${a.danger ? ' danger' : ''}" onclick="runProviderAction('${jsPart(p.id)}','${jsPart(a.id)}')" title="${a.risk === 'destructive' ? 'Destructive — asks for confirmation' : 'Control action'}">${esc(a.label)}</button>`).join('') : ''}
+            ${cat && cat.enabled ? `<button class="tbtn danger" onclick="igDisable('${jsPart(p.id)}')">Disable</button>` : ''}
+            ${p.links && p.links.open ? `<button class="tbtn" onclick="openWeb('${jsPart(p.links.open)}')">Open ↗</button>` : ''}
             <span class="ig-test-res" id="ptest_${cssId(p.id)}"></span>
         </div>
     </div>`;
@@ -6785,7 +7022,7 @@ function discResults() {
     const enabled = new Set(enabledIntegrations().map(d => d.id));
     return `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${st.found.map(f => {
         const on = f.kind === 'integration' && enabled.has(f.id);
-        return `<button class="ig-disc-chip" ${on ? 'disabled style="opacity:.55;cursor:default"' : ''} onclick="addDiscovered(${jstr(f.kind)}, ${jstr(f.id)}, ${jstr(f.url)})">${iconImg(f.title, 16)} ${esc(f.title)} <span class="lbl">:${f.port}${on ? ' · connected' : ''}</span></button>`;
+        return `<button class="ig-disc-chip" ${on ? 'disabled style="opacity:.55;cursor:default"' : ''} onclick="addDiscovered(${esc(jstr(f.kind))}, ${esc(jstr(f.id))}, ${esc(jstr(f.url))})">${iconImg(f.title, 16)} ${esc(f.title)} <span class="lbl">:${f.port}${on ? ' · connected' : ''}</span></button>`;
     }).join('')}</div>`;
 }
 window.runDiscover = async function () {
@@ -6877,7 +7114,7 @@ function settingsSecurity() {
     if (authOn) pts += 20;
     const recs = [];
     if (!authOn) recs.push('Require sign-in: set DASHBOARD_PASSWORD in the server environment and restart — sessions are HttpOnly, scrypt-hashed, 12h.');
-    if (insecureTls) recs.push('Outbound TLS verification is relaxed (ALLOW_INSECURE_TLS=1). Fine on a trusted LAN, but supply a CA bundle (NODE_EXTRA_CA_CERTS) and drop the flag before exposing Command Center beyond it.');
+    if (insecureTls) recs.push('Outbound TLS certificate bypass is enabled. Supply a CA bundle with NODE_EXTRA_CA_CERTS and turn the bypass off.');
     if (!recs.length) recs.push('No outstanding hardening actions — sign-in is required and outbound TLS is verified. Keep the data directory (vault + key) private and run behind a TLS reverse proxy.');
     const audit = Store.audit;
     const auditRows = audit && audit.entries && audit.entries.length
@@ -6924,6 +7161,7 @@ window.exportFull = async function () {
     try {
         const r = await fetch('/api/settings/full', { cache: 'no-store' });
         if (isSessionExpired(r)) { maybeLogin(); return; }
+        if (r.status === 403) { toast('Enable Command Center sign-in before exporting credentials'); return; }
         if (!r.ok) throw new Error('HTTP ' + r.status);
         downloadJson(JSON.stringify(await r.json(), null, 2), 'command-center-FULL-backup-' + new Date().toISOString().slice(0, 10) + '.json');
         try { localStorage.setItem('cc-last-export', String(Date.now())); } catch (e) {}
@@ -7100,7 +7338,17 @@ PAGES.settings = function () {
     const h = SET_HEADS[dest];
     return `<div class="set-shell">${rail}<div class="set-canvas">${settingsIntel()}<div class="dest-head"><h2 class="dest-title">${h[0]}</h2><p class="dest-sub">${h[1]}</p></div>${setSectionBody(dest)}</div></div>`;
 };
-function jstr(v) { return "'" + String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'"; }
+function jstr(v) {
+    return "'" + JSON.stringify(String(v ?? '')).slice(1, -1).replace(/['\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')) + "'";
+}
+function jsPart(v) { return esc(jstr(v).slice(1, -1)); }
+function webHref(v) {
+    const raw = String(v ?? '').trim();
+    if (!raw) return '';
+    if (raw.startsWith('#') || /^\/(?![\\/])/.test(raw)) return raw;
+    try { const u = new URL(raw); return /^https?:$/.test(u.protocol) && !u.username && !u.password ? u.href : ''; } catch { return ''; }
+}
+function openWeb(v) { const url = webHref(v); if (url) window.open(url, '_blank', 'noopener,noreferrer'); }
 
 window.saveDockerHost = async function () {
     if (await saveSettings({ dockerHost: gv('dockerHostInput') }, 'Saving Docker host…')) { await refreshDocker(); render(); toast(dockerControl() ? 'Docker connected ✓' : (Store.docker && Store.docker.error ? 'Saved — ' + Store.docker.error : 'Saved (not reachable)')); }
@@ -7176,7 +7424,7 @@ function buildPaletteIndex() {
     items.push({ type: 'Action', label: 'Open Settings', icon: 'gear', kw: 'config preferences providers', run: () => { location.hash = '#/settings'; } });
     items.push({ type: 'Action', label: 'Connect a provider', icon: 'layers', kw: 'add integration setup', run: () => { _setDest = 'providers'; _setCatalogOpen = true; location.hash = '#/settings'; render(); } });
     SET_SECTIONS.forEach(sec => items.push({ type: 'Action', label: 'Settings · ' + sec.label, icon: sec.ico, kw: 'settings preferences ' + sec.sub.toLowerCase(), run: () => { location.hash = '#/settings'; setSettingsDest(sec.id); } }));
-    (Store.services || []).forEach(s => items.push({ type: 'Service', label: s.name, svc: s.name, sub: (s.type || 'service') + (svcOnline(s) ? '' : ' · offline'), kw: (s.type || '') + ' ' + (s.host || ''), run: () => { if (s.url) window.open(s.url, '_blank', 'noopener'); else location.hash = '#/media'; } }));
+    (Store.services || []).forEach(s => items.push({ type: 'Service', label: s.name, svc: s.name, sub: (s.type || 'service') + (svcOnline(s) ? '' : ' · offline'), kw: (s.type || '') + ' ' + (s.host || ''), run: () => { if (s.url) openWeb(s.url); else location.hash = '#/media'; } }));
     containerList().forEach(c => items.push({ type: 'Container', label: c.label, svc: c.label, sub: (c.running ? 'running' : 'stopped') + (c.image ? ' · ' + c.image : ''), kw: c.image || '', run: () => { ctrSearch = c.label; location.hash = '#/applications'; } }));
     return items;
 }
@@ -7228,6 +7476,8 @@ function paletteRender() {
 }
 let _palOpener = null;
 function openPalette() {
+    if (isDrawerOpen()) closeDrawer();
+    closeMore();
     _palOpener = document.activeElement;   // restore focus here on close (modal a11y)
     Palette.items = buildPaletteIndex(); Palette.q = ''; Palette.sel = 0; Palette.open = true;
     let ov = document.getElementById('cmdk');
@@ -7238,10 +7488,11 @@ function openPalette() {
         ov.addEventListener('mousedown', e => { if (e.target === ov) closePalette(); });
         ov.querySelector('#cmdkInput').addEventListener('input', e => { Palette.q = e.target.value; Palette.sel = 0; paletteRender(); });
     }
+    document.getElementById('app').inert = true;
     ov.classList.add('show');
     const inp = document.getElementById('cmdkInput'); inp.value = ''; paletteRender(); setTimeout(() => inp.focus(), 0);
 }
-function closePalette() { Palette.open = false; const ov = document.getElementById('cmdk'); if (ov) ov.classList.remove('show'); if (_palOpener && _palOpener.focus) { try { _palOpener.focus(); } catch (e) {} } _palOpener = null; }
+function closePalette() { document.getElementById('app').inert = false; Palette.open = false; const ov = document.getElementById('cmdk'); if (ov) ov.classList.remove('show'); if (_palOpener && _palOpener.focus) { try { _palOpener.focus(); } catch (e) {} } _palOpener = null; }
 function paletteRun(i) { const it = Palette.filtered[i]; closePalette(); if (it) { palRemember(it.label); try { it.run(); } catch (e) {} } }
 document.addEventListener('keydown', e => {
     if ((e.key === 'k' || e.key === 'K') && (e.metaKey || e.ctrlKey)) { e.preventDefault(); Palette.open ? closePalette() : openPalette(); return; }
@@ -7262,7 +7513,7 @@ window.addEventListener('hashchange', () => {
     if (ROUTE_REDIRECT[r]) { location.replace('#/' + ROUTE_REDIRECT[r]); return; }
     if (r === 'containers') { svcTab = 'containers'; r = 'services'; }
     else if (r === 'services') { svcTab = 'services'; }
-    if (!PAGES[r]) r = 'dashboard';
+    if (!Object.hasOwn(PAGES, r)) r = 'dashboard';
     route = r;
     const sb = document.getElementById('sidebar'); if (sb) sb.classList.remove('open');
     closeMore();
@@ -7271,6 +7522,7 @@ window.addEventListener('hashchange', () => {
     window.scrollTo(0, 0);
     _animateView = true;
     render();                 // instant paint (skeletons for not-yet-loaded route data)
+    document.getElementById('view').focus({ preventScroll: true });
     if (Store.lastUpdate) refreshOnNav();   // then pull just what this route needs
 });
 // The top-bar search is a command-palette trigger (no more surprise teleport to Services).
@@ -7282,6 +7534,7 @@ window.addEventListener('hashchange', () => {
     gs.addEventListener('focus', () => { gs.blur(); openPalette(); });
 })();
 
+if (/Mac|iPhone|iPad/.test(navigator.platform)) document.getElementById('searchShortcut').textContent = '⌘ K';
 try { if (localStorage.getItem('hl-rail') === '1') document.getElementById('rail').setAttribute('data-collapsed', 'true'); } catch (e) {}
 // Personalization: density + motion prefs, custom app name, chosen landing page.
 document.body.setAttribute('data-density', uiPref('cc-density', 'comfortable'));
@@ -7302,6 +7555,7 @@ if (window.__CC_DEMO__) {
     History.ioWrite = seed(N, i => 5e7 + 2e7 * Math.sin(i / 5));
     History.mediaBitrate = seed(N, i => 55000 + 8000 * Math.sin(i / 7));
 }
+matchMedia('(max-width: 667px)').addEventListener('change', () => { if (route === 'dashboard') render(); });
 render();         // first paint with whatever we have (settings injected)
 initBoard();      // true pointer drag-and-drop + resize for the whole home board
 /* PWA: register the service worker (offline app-shell + installability). The tab/app
@@ -7313,7 +7567,11 @@ initCharts();     // hover crosshair + tooltip + synced time-range on live chart
 refreshIntegrations();   // integration catalog is static — fetch once (Settings + discovery), not every poll
 refreshAll().then(() => { refreshMeta().catch(() => {}); initOnboard(); });   // first-run setup decision after first data
 Live.start();     // SSE realtime — status/host/media pushed by the server
-setInterval(() => { Live.connected ? reducedTick() : refreshAll(); }, 20000);
+let pollInFlight;
+setInterval(() => {
+    if (document.hidden || fullRefresh || pollInFlight) return;
+    pollInFlight = (Live.connected ? reducedTick() : refreshAll()).catch(() => {}).finally(() => { pollInFlight = null; });
+}, 20000);
 // Tick the connection badge between repaints without a full re-render.
 setInterval(renderConnBadge, 5000);
 // Operations-center service selection — delegated so device/service names with quotes never break it.
@@ -7330,7 +7588,7 @@ setInterval(async () => {
     // NOTE: no pushHistory() here — rings stay on the 20s cadence so chart time-axes stay honest;
     // this fast tick only refreshes the live session/queue rows.
     _verdict = null;
-    if (!isEditingView() && !_dragKey) render();   // media/automation are cheap single-column repaints
+    if (!uiInteracting()) render();   // media/automation are cheap single-column repaints
     updateFoot();
 }, 8000);
 </script>

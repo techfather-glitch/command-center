@@ -1,76 +1,41 @@
-# Command Center — Docker Compose deployment.
-#   1. (optional) edit the values below — a sign-in password, your external URL
-#   2. docker compose up -d
-#   3. open http://localhost:8888
-# Ships with Watchtower (bottom of this file) to keep Command Center updated on
-# its own. It is scoped by label so it touches nothing else on the host — read
-# the notes there before you run it, or delete the service to opt out.
-# The container runs as root so it can write to ./data regardless of who owns the
-# host folder. To run unprivileged instead, add `user: "1000:1000"` and make
-# ./data writable by that uid.
+# Default is local access only. Set CC_BIND_ADDRESS explicitly for LAN access.
 services:
   command-center:
-    image: ghcr.io/techfather-glitch/command-center:latest
-    # To build locally instead of pulling, comment out `image:` and use:
-    # build: .
+    image: ${CC_IMAGE:-ghcr.io/techfather-glitch/command-center:latest}
+    # To test this checkout, use build: . instead of image:.
     container_name: command-center
+    user: "${CC_UID:-1000}:${CC_GID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     ports:
-      - "8888:8888"
+      - "${CC_BIND_ADDRESS:-127.0.0.1}:8888:8888"
     volumes:
-      - ./data:/app/data          # settings, encrypted vault, audit log — keep this line
+      - ./data:/app/data
     environment:
-      - TZ=UTC
-      # Sign-in password. To require one, type it right here, e.g.
-      #   - DASHBOARD_PASSWORD=my-long-passphrase-2026
-      # It overrides any password set in the UI. Leave empty for no built-in sign-in.
-      - DASHBOARD_PASSWORD=
-      # External URL when behind a reverse proxy — keeps links + secure cookies correct, e.g.
-      #   - PUBLIC_URL=https://cc.example.com
-      - PUBLIC_URL=
-      - TRUST_PROXY=1
-      # If sign-in loops (password accepted, bounces back) behind a proxy, the
-      # browser is dropping the Secure session cookie — set this to 0:
-      # - COOKIE_SECURE=0
-      # Full per-request access log to the container log (verbose) — for debugging:
-      # - LOG_REQUESTS=1
-      # UniFi / TrueNAS / Proxmox on the LAN use self-signed certificates, which
-      # fail outbound TLS verification (on by default) and block their logins.
-      # Uncomment to accept self-signed upstreams (or use NODE_EXTRA_CA_CERTS):
-      # - ALLOW_INSECURE_TLS=1
-      # - DEMO=1                    # uncomment to explore with fully synthetic data
+      TZ: ${TZ:-UTC}
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:-}
+      DASHBOARD_PASSWORD_FILE: ${DASHBOARD_PASSWORD_FILE:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      ALLOW_INSECURE_LAN_TLS: ${ALLOW_INSECURE_LAN_TLS:-0}
+      ALLOW_INSECURE_TLS: ${ALLOW_INSECURE_TLS:-0}
+      FETCH_MISSING_ICONS: ${FETCH_MISSING_ICONS:-0}
+      DEMO: ${DEMO:-0}
     labels:
-      # Opts this container in to the Watchtower service below. Remove this line
-      # to stop auto-updates while leaving Watchtower running for other things.
       - "com.centurylinklabs.watchtower.enable=true"
     restart: unless-stopped
 
-  # Watchtower — pulls new Command Center releases and restarts the container.
-  # Scoped deliberately: WATCHTOWER_LABEL_ENABLE means it only touches containers
-  # carrying the label above, so it will NOT auto-update anything else on this
-  # host. Drop that variable to have it watch every container instead.
-  #
-  # Trade-offs worth knowing before you run this:
-  #   • It mounts the Docker socket, which is root-equivalent control of the host.
-  #     Only run images you trust with it.
-  #   • Updates land unattended — a new release can restart the container while
-  #     you're not looking. Pin `image:` above to a version (e.g. :2.9.24) if you
-  #     would rather approve each upgrade yourself.
-  # Not interested? Delete this service and the label above; nothing else depends
-  # on it. Manual updates stay `docker compose pull && docker compose up -d`.
+  # Opt-in only. Even scoped, this service has root-equivalent Docker access.
   watchtower:
+    profiles: [auto-update]
     image: containrrr/watchtower:latest
     container_name: watchtower
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
-      - TZ=UTC
-      - WATCHTOWER_LABEL_ENABLE=true   # only update containers labelled above
-      - WATCHTOWER_CLEANUP=true        # delete the superseded image so disk doesn't creep
-      - WATCHTOWER_POLL_INTERVAL=86400 # check once a day (seconds)
-      # Prefer a fixed time over an interval? Swap POLL_INTERVAL for a cron
-      # schedule — this one is 4am daily:
-      # - WATCHTOWER_SCHEDULE=0 0 4 * * *
-      # Notifications on update (Gotify, Discord, e-mail, …) — see
-      # https://containrrr.dev/watchtower/notifications/
-      # - WATCHTOWER_NOTIFICATION_URL=gotify://gotify.example.com/token
+      TZ: ${TZ:-UTC}
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_CLEANUP: "true"
+      WATCHTOWER_POLL_INTERVAL: "86400"
     restart: unless-stopped
